@@ -8,6 +8,5 @@ venv/
 *.egg-info/
 dist/
 build/
-experiments/*/daily.parquet
-experiments/*/orders.parquet
-experiments/*/trades.parquet
+experiments/
+paper_desk/
