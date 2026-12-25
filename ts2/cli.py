@@ -12,15 +12,17 @@ import pandas as pd
 from .audit.registry import ExperimentRun, save_json
 from .audit.stats import evaluate_matrix
 from .audit.verify import verify_experiment
-from .config import DataPaths, INTRADAY_TF_PAIR
-from .data.ashare import sha256_file, verify_experiment_file
+from .config import DEPLOYABLE, HOLDOUT_PROMOTED, DataPaths, INTRADAY_TF_PAIR
+from .data.ashare import load_ch3_factors, load_indices, load_industry, sha256_file, verify_experiment_file
 from .desk.paper import (
     TS2_PAPER_PRESETS,
     init_paper_book,
+    load_paper_book,
     preview_intraday_signal,
     run_paper_plan,
 )
-from .desk.portal import build_experiment_dashboard, build_research_portal
+from .desk.portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
+from .equities.capacity import DEFAULT_SLEEVE_CAPITALS, run_capacity_stress_study
 from .equities.study import run_equities_study
 from .intraday.ablation import run_intraday_ablation
 from .risk.allocator import ALLOCATION_METHODS
@@ -90,6 +92,8 @@ def run_portfolio_gate_study(
             for strat_name in sorted(in_daily["strategy"].unique()):
                 for suffix, tag in [
                     ("/funding_carry_8h/cost_1x", "carry_8h"),
+                    ("/combo_trend_carry/cost_1x", "trend_carry_combo"),
+                    ("/trend_4h_micro/cost_1x", "trend_micro"),
                     ("/combo_pa_carry/cost_1x", "pa_carry_combo"),
                     ("/ts2_intraday_full/cost_1x", "pa_full"),
                 ]:
@@ -181,6 +185,64 @@ def run_portfolio_gate_study(
         return run.dir
 
 
+def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
+    """Run comprehensive read-only integrity, SHA256 checksum, experiment, and offline safety audit."""
+    paths = paths or DataPaths()
+    if DEPLOYABLE is not False or HOLDOUT_PROMOTED is not False:
+        raise ValueError("offline safety invariants violated (DEPLOYABLE or HOLDOUT_PROMOTED is not False)")
+
+    # 1) Verify core read-only A-share archives
+    idx_map = load_indices(paths)
+    ch3_df = load_ch3_factors(paths)
+    ind_df = load_industry(paths)
+    verify_experiment_file(paths.panel_source, "history.parquet")
+    ext_manifest = json.loads((paths.extension_dir / "manifest.json").read_bytes())
+    ext_2026 = paths.extension_dir / "2026.parquet"
+    if sha256_file(ext_2026) != ext_manifest["files"]["2026.parquet"]:
+        raise ValueError("2026.parquet SHA256 mismatch")
+
+    # 2) Verify all Binance Vision raw zip `.CHECKSUM` pairs
+    binance_zips = sorted(paths.crypto_raw_root.glob("*.zip"))
+    for zp in binance_zips:
+        chk = paths.crypto_raw_root / f"{zp.name}.CHECKSUM"
+        if not chk.exists():
+            raise FileNotFoundError(f"missing checksum file for {zp}")
+        expected = chk.read_text(encoding="ascii").strip().split()[0]
+        if sha256_file(zp) != expected:
+            raise ValueError(f"Binance raw archive SHA256 mismatch: {zp}")
+
+    # 3) Verify every sealed local experiment directory
+    runs = discover_audited_runs(paths.experiments_root)
+    verified_runs = 0
+    total_strategies = 0
+    for r in runs:
+        rep = verify_experiment(Path(str(r["path"])))
+        verified_runs += 1
+        total_strategies += int(rep["strategies_verified"])  # type: ignore[arg-type]
+
+    # 4) Verify local offline paper books
+    paper_books_checked = 0
+    if paths.paper_root.exists():
+        for bp in sorted(paths.paper_root.glob("*/paper_book.json")):
+            bdoc = load_paper_book(bp.parent)
+            if bdoc.get("mode") != "OFFLINE_PAPER_ONLY" or float(bdoc.get("cash", -1.0)) < 0:
+                raise ValueError(f"invalid paper book state in {bp}")
+            paper_books_checked += 1
+
+    return {
+        "status": "healthy",
+        "deployable": DEPLOYABLE,
+        "holdout_promoted": HOLDOUT_PROMOTED,
+        "ashare_indices_verified": len(idx_map),
+        "ch3_months_verified": len(ch3_df),
+        "industry_rows_verified": len(ind_df),
+        "binance_raw_zips_verified": len(binance_zips),
+        "sealed_experiments_verified": verified_runs,
+        "total_experiment_strategies_verified": total_strategies,
+        "paper_books_verified": paper_books_checked,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ts2", description="Trading System 2.0 Unified CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -188,11 +250,15 @@ def main(argv: list[str] | None = None) -> int:
     p_eq = sub.add_parser("equities-study", help="Run Track A A-share orthogonal multi-factor 2.0 study")
     p_eq.add_argument("--no-biweekly", action="store_true")
 
+    p_cp = sub.add_parser("capacity-stress", help="Run A-share multi-scale capital capacity & 1% ADV queuing stress study")
+    p_cp.add_argument("--capitals", nargs="*", type=float, default=None, help="Per-sleeve capitals in CNY")
+
     p_in = sub.add_parser("intraday-ablate", help="Run Track B intraday Price Action & Microstructure ablation")
     p_in.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_in.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
     p_in.add_argument("--months", nargs="*", default=None)
     p_in.add_argument("--include-carry", action="store_true", help="Include 8h delta-neutral funding carry & combo sleeves")
+    p_in.add_argument("--include-trend", action="store_true", help="Include uncapped 4H trend + Chandelier stop & micro gate")
 
     p_gt = sub.add_parser("portfolio-gate", help="Run Cross-Track Shrunk-Covariance & RiskGuard study")
     p_gt.add_argument("--equities-exp", type=Path, required=True)
@@ -202,6 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     p_vf.add_argument("experiment_dir", type=Path)
     p_vf.add_argument("--replica", type=Path, default=None)
 
+    sub.add_parser("doctor", help="Run global read-only upstream SHA256, experiment, and offline safety audit")
     sub.add_parser("portal", help="Rebuild unified offline HTML research portal")
 
     p_pi = sub.add_parser("paper-init", help="Initialize local offline paper-trading book")
@@ -226,6 +293,12 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "capacity-stress":
+        caps = tuple(args.capitals) if args.capitals else DEFAULT_SLEEVE_CAPITALS
+        out = run_capacity_stress_study(sleeve_capitals=caps)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "intraday-ablate":
         high_tf = INTRADAY_TF_PAIR[args.interval]
         months = tuple(args.months) if args.months else None
@@ -235,6 +308,7 @@ def main(argv: list[str] | None = None) -> int:
             high_interval=high_tf,
             months=months,
             include_funding_carry=args.include_carry,
+            include_trend_4h=args.include_trend,
         )
         _seal_dashboard(out)
         build_research_portal()
@@ -246,6 +320,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "verify":
         rep = verify_experiment(args.experiment_dir, replica_dir=args.replica)
+        print(json.dumps(rep, indent=2, ensure_ascii=False))
+    elif args.cmd == "doctor":
+        rep = run_system_doctor()
         print(json.dumps(rep, indent=2, ensure_ascii=False))
     elif args.cmd == "portal":
         p = build_research_portal()

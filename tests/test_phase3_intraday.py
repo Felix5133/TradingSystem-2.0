@@ -190,3 +190,10 @@ def test_causal_4h_resampling_matches_native_archive_and_funding_carry() -> None
     assert float(c_led["drawdown"].min()) > -0.03
     assert len(c_trd) >= 1
     assert (c_trd["signal_time"] < c_trd["entry_time"]).all()
+
+    from ts2.intraday import simulate_4h_trend_micro
+
+    t_led, t_trd = simulate_4h_trend_micro(full_4h, full_1d, micro_gated=True, cost_mult=1.0)
+    assert len(t_led) == len(full_4h)
+    assert len(t_trd) >= 1
+    assert (t_trd["signal_time"] < t_trd["entry_time"]).all()

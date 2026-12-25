@@ -1,5 +1,6 @@
 """Track A: A-share orthogonal multi-factor 2.0, position-aware entry-gap portfolio, and dynamic hedge."""
 
+from .capacity import run_capacity_stress_study
 from .execution import audit_holdings, calculate_fees, replay, round_lot
 from .factors import TS2_RECIPES, build_ts2_equity_panel, compute_ivol_vectorized
 from .hedge import (
@@ -32,5 +33,6 @@ __all__ = [
     "replay_dual_index_hedged",
     "replay_index_hedged",
     "round_lot",
+    "run_capacity_stress_study",
     "run_equities_study",
 ]

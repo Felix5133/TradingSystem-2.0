@@ -10,9 +10,10 @@ import numpy as np
 import pandas as pd
 
 from ..config import ALL_BANDS, DEFAULT_EQUITY_CAPITAL, DataPaths, INTRADAY_TF_PAIR
-from ..data.store import CausalStore
+from ..data.store import AShareDataset, CausalStore
 from ..equities.execution import calculate_fees, round_lot
 from ..equities.factors import build_ts2_equity_panel
+from ..equities.hedge import diagnose_hedge_fracture, estimate_rolling_beta
 from ..equities.portfolio import build_targets
 from ..intraday.aggregator import aggregate_orderflow_vote
 from ..intraday.deciders import AblationConfig, RulePADecider
@@ -237,8 +238,82 @@ def plan_rebalance_from_sample(
         est_total_fees=round(est_total_fees, 2),
         projected_ending_cash=round(float(book["cash"]) + est_sell_cash - est_buy_cash, 2),
         capacity_warnings=int((orders_df["capacity_check"] != "OK").sum()) if not orders_df.empty else 0,
+        _target_weights=target_weights,
+        _code_bands={c: m[0] for c, m in code_meta.items()},
     )
     return orders_df, summary
+
+
+def _compute_pit_futures_hedge_plan(
+    ds: AShareDataset,
+    preset_name: str,
+    stock_budget: float,
+    target_weights: dict[str, float],
+    code_bands: dict[str, str],
+    signal_date: pd.Timestamp,
+) -> list[dict[str, object]]:
+    """Compute strictly causal 60-day basket OLS beta, fracture status, and IC/IM (200 CNY/pt) short lots."""
+    preset_cfg = TS2_PAPER_PRESETS[preset_name]
+    if not preset_cfg.get("hedge_index") or not target_weights:
+        return []
+
+    if preset_name == "ts2_all4_dual_hedged_ic_im":
+        leg_specs = [
+            ("IM(中证1000)", "000852", {"20-50", "50-100"}),
+            ("IC(中证500)", "000905", {"100-200", "200-500"}),
+        ]
+    else:
+        leg_specs = [("IM(中证1000)", str(preset_cfg["hedge_index"]), {"20-50", "50-100", "100-200", "200-500"})]
+
+    adj_slice = ds.warmup_adj.loc[:signal_date].tail(65)
+    ret_mat = adj_slice.pct_change(fill_method=None).iloc[1:]
+
+    legs_out: list[dict[str, object]] = []
+    for contract_lbl, idx_code, band_set in leg_specs:
+        leg_codes = {c: w for c, w in target_weights.items() if code_bands.get(c) in band_set and c in ret_mat.columns}
+        w_sum = sum(leg_codes.values())
+        if w_sum <= 0:
+            continue
+        leg_budget = stock_budget * w_sum
+        norm_w = pd.Series({c: w / w_sum for c, w in leg_codes.items()})
+        sub_ret = ret_mat[list(norm_w.index)]
+        basket_ret = sub_ret.mul(norm_w, axis=1).sum(axis=1, min_count=1).fillna(0.0)
+
+        idx_close_ser = ds.indices[idx_code]["close"].loc[:signal_date].tail(65)
+        idx_ret = idx_close_ser.pct_change(fill_method=None).reindex(basket_ret.index).fillna(0.0)
+        ols_beta = estimate_rolling_beta(basket_ret, idx_ret, lookback=60)
+        diag = diagnose_hedge_fracture(basket_ret, idx_close_ser, lookback=min(60, len(basket_ret) - 1))
+        last_diag = diag.iloc[-1]
+        is_frac = bool(last_diag["fracture_alert"])
+        raw_b = float(last_diag["realized_beta_60"]) if pd.notna(last_diag["realized_beta_60"]) else ols_beta
+        corr_60 = float(last_diag["rolling_corr_60"]) if pd.notna(last_diag["rolling_corr_60"]) else float("nan")
+
+        eff_ratio = float(np.clip(raw_b, 0.25, 0.50)) if is_frac else ols_beta
+        eff_leg_budget = leg_budget * (0.75 if is_frac else 1.0)
+        idx_px = float(idx_close_ser.iloc[-1])
+        mult = 200.0
+        lot_notional = idx_px * mult
+        short_notional = eff_leg_budget * eff_ratio
+        exact_lots = short_notional / lot_notional if lot_notional > 0 else 0.0
+
+        legs_out.append(
+            dict(
+                contract=contract_lbl,
+                index_code=idx_code,
+                index_close=round(idx_px, 2),
+                multiplier_cny=mult,
+                one_lot_notional=round(lot_notional, 2),
+                leg_stock_budget=round(leg_budget, 2),
+                rolling_corr_60=round(corr_60, 4) if np.isfinite(corr_60) else None,
+                realized_beta_60=round(raw_b, 4) if np.isfinite(raw_b) else None,
+                fracture_alert=is_frac,
+                effective_hedge_ratio=round(eff_ratio, 4),
+                target_short_notional=round(short_notional, 2),
+                exact_short_lots=round(exact_lots, 3),
+                recommended_integer_short_lots=int(round(exact_lots)),
+            )
+        )
+    return legs_out
 
 
 def apply_simulated_fills(
@@ -334,6 +409,17 @@ def run_paper_plan(
     _, scored = build_ts2_equity_panel(store, pd.DatetimeIndex([target_date]), bands=needed_bands)
     sub = scored[scored["date"] == target_date]
     orders_df, summary = plan_rebalance_from_sample(book, sub, target_date)
+    tgt_w = dict(summary.pop("_target_weights", {}) or {})
+    c_bands = dict(summary.pop("_code_bands", {}) or {})
+    hedge_legs = _compute_pit_futures_hedge_plan(
+        ds,
+        str(book["preset"]),
+        float(summary["target_stock_budget"]),
+        tgt_w,
+        c_bands,
+        target_date,
+    )
+    summary["futures_hedge_plan"] = hedge_legs
 
     tag = target_date.strftime("%Y%m%d")
     csv_path = book_dir / f"rebalance_{tag}.csv"
@@ -351,6 +437,15 @@ def run_paper_plan(
         f"- 委托汇总：共 `{summary['order_count']}` 笔（先卖 `{summary['sell_orders']}` 笔，后买 `{summary['buy_orders']}` 笔），预估总摩擦 `{summary['est_total_fees']:,.2f}` 元，超 1% ADV 容量警告 `{summary['capacity_warnings']}` 笔",
         f"- 调仓后预估现金余额：`{summary['projected_ending_cash']:,.2f}` 元",
     ]
+    if hedge_legs:
+        md_lines.extend(["", "## 股指期货空头对冲时点因果核算（200 元/点）", ""])
+        for hleg in hedge_legs:
+            md_lines.append(
+                f"- **{hleg['contract']}（`{hleg['index_code']}` 收盘 `{hleg['index_close']}`，单手名义 `{hleg['one_lot_notional']:,.0f}` 元）**："
+                f"60日相关系数 `{hleg['rolling_corr_60']}`，实测 Beta `{hleg['realized_beta_60']}`，"
+                f"风格断裂预警 `{hleg['fracture_alert']}`，有效对冲比 `{hleg['effective_hedge_ratio']}` → "
+                f"目标空头名义 `{hleg['target_short_notional']:,.2f}` 元（理论 `{hleg['exact_short_lots']}` 手，建议整手 **`{hleg['recommended_integer_short_lots']}` 手**）"
+            )
     md_path.write_text("\n".join(md_lines) + "\n", encoding="utf8")
 
     if apply_fills and not orders_df.empty:

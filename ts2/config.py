@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEPLOYABLE: bool = False
+HOLDOUT_PROMOTED: bool = False
 
 DEFAULT_LEGACY_ROOT = Path(os.environ.get("TS2_LEGACY_ROOT", r"d:\交易系统"))
 DEFAULT_ASHARE_ROOT = Path(
@@ -68,8 +70,9 @@ INTRADAY_TF_SECONDS: dict[str, int] = {
     "1d": 86400,
 }
 DEFAULT_INTRADAY_FEE_BPS = 5.0
+DEFAULT_INTRADAY_MAKER_FEE_BPS = 2.0
 DEFAULT_INTRADAY_HALF_SPREAD_BPS = 0.5
-DEFAULT_INTRADAY_SLIPPAGE_BPS = 2.0  # Total 7.5 bps per side baseline
+DEFAULT_INTRADAY_SLIPPAGE_BPS = 2.0  # Total 7.5 bps per side taker baseline vs 2.0 bps passive maker
 MIN_TP1_ATR = 3.0
 RR1_BOUNDS: tuple[float, float] = (1.0, 1.5)
 

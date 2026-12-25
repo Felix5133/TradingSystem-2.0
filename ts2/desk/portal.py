@@ -130,6 +130,7 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("vif_audit.csv", "横截面正交去共线 VIF 审计表 (目标 VIF < 1.5)"),
             ("ch3_attribution.csv", "中国三因子 (CH-3) Newey-West HAC 阿尔法归因"),
             ("multiple_testing_audit.csv", "多重假设检验与过拟合概率审计 (HAC / BY-FDR / DSR / CSCV PBO)"),
+            ("capacity_summary.csv", "A 股多市值带真实整手与 1% ADV 流动性排队容量压力测试"),
             ("gate_summary.csv", "跨赛道收缩协方差配置与硬风控网关对比"),
         ],
         start=2,

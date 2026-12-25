@@ -5,6 +5,7 @@ from .aggregator import aggregate_orderflow_vote, extract_card_features, macro_s
 from .carry import simulate_funding_carry
 from .deciders import AblationConfig, BarDecision, RulePADecider
 from .engine import enforce_rr1_bounds, simulate_intraday_bars
+from .trend import simulate_4h_trend_micro
 from .microstructure import (
     OrderBookState,
     classify_price_action_structure,
@@ -35,6 +36,7 @@ __all__ = [
     "macro_similarity",
     "nice_bin",
     "run_intraday_ablation",
+    "simulate_4h_trend_micro",
     "simulate_funding_carry",
     "simulate_intraday_bars",
 ]

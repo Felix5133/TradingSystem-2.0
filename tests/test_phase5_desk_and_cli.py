@@ -84,10 +84,20 @@ def test_intraday_signal_preview_and_cli_portal(tmp_path: Path) -> None:
 
 
 def test_cli_paper_plan_real_single_date_rebalance(tmp_path: Path) -> None:
-    book_dir = tmp_path / "real_sm_book"
-    assert cli_main(["paper-init", str(book_dir), "--preset", "ts2_sm_hedged_im", "--capital", "1000000"]) == 0
-    assert cli_main(["paper-plan", str(book_dir), "--date", "2026-08-31", "--apply-fills"]) == 0
+    from ts2.cli import run_system_doctor
+    from ts2.desk.paper import run_paper_plan
+
+    book_dir = tmp_path / "real_dual_book"
+    assert cli_main(["paper-init", str(book_dir), "--preset", "ts2_all4_dual_hedged_ic_im", "--capital", "5000000"]) == 0
+    _, md_p, summ = run_paper_plan(book_dir, signal_date_str="2026-08-31", apply_fills=True)
     book = load_paper_book(book_dir)
     assert book["rebalance_count"] == 1
     assert book["last_signal_date"] == "2026-08-31"
-    assert len(book["positions"]) >= 50
+    assert len(book["positions"]) >= 100
+    hedge_legs = summ["futures_hedge_plan"]
+    assert len(hedge_legs) == 2  # IM (000852) + IC (000905)
+    assert "股指期货空头对冲时点因果核算" in md_p.read_text(encoding="utf8")
+
+    doc = run_system_doctor(DataPaths(experiments_root=tmp_path / "empty_exps", paper_root=tmp_path))
+    assert doc["status"] == "healthy"
+    assert doc["binance_raw_zips_verified"] >= 68

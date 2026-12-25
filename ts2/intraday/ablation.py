@@ -14,6 +14,7 @@ from ..data.store import CausalStore
 from .carry import simulate_funding_carry
 from .deciders import AblationConfig, RulePADecider
 from .engine import simulate_intraday_bars
+from .trend import simulate_4h_trend_micro
 
 ABLATION_VARIANTS: tuple[AblationConfig, ...] = (
     AblationConfig("pa_base"),
@@ -37,12 +38,17 @@ def run_intraday_ablation(
     high_interval: str = "1h",
     months: tuple[str, ...] | None = ("2025-01",),
     include_funding_carry: bool = False,
+    include_trend_4h: bool = False,
 ) -> Path:
     """Run quantitative ablation across PA & microstructure pillars under 1x (7.5bp) and 2x (15bp) costs."""
     store = CausalStore(paths)
     variant_names = [v.name for v in ABLATION_VARIANTS]
+    if include_trend_4h:
+        variant_names.extend(["trend_4h_base", "trend_4h_micro"])
     if include_funding_carry:
         variant_names.extend(["funding_carry_8h", "combo_pa_carry"])
+        if include_trend_4h:
+            variant_names.append("combo_trend_carry")
 
     protocol = {
         "track": "intraday_microstructure_ablation_2_0",
@@ -52,6 +58,7 @@ def run_intraday_ablation(
         "months": list(months) if months else "all_available",
         "variants": variant_names,
         "include_funding_carry": include_funding_carry,
+        "include_trend_4h": include_trend_4h,
         "cost_multipliers": [1.0, 2.0],
     }
 
@@ -114,6 +121,26 @@ def run_intraday_ablation(
                         )
                     _append_summary(sym, cfg.name, cost_mult, strat_key, led, trd)
 
+            if include_trend_4h:
+                for t_name, gated in [("trend_4h_base", False), ("trend_4h_micro", True)]:
+                    for cost_mult in (1.0, 2.0):
+                        t_key = f"{sym}/{base_interval}/{t_name}/cost_{int(cost_mult)}x"
+                        t_led, t_trd = simulate_4h_trend_micro(
+                            base_df,
+                            high_df,
+                            micro_gated=gated,
+                            base_interval=base_interval,
+                            cost_mult=cost_mult,
+                            shared_cache=shared_cache,
+                        )
+                        sym_ledgers[(t_name, cost_mult)] = t_led
+                        daily_frames.append(t_led.assign(strategy=t_key))
+                        if len(t_trd) > 0:
+                            trade_frames.append(
+                                t_trd.assign(strategy=t_key, variant=t_name, symbol=sym, cost_mult=cost_mult)
+                            )
+                        _append_summary(sym, t_name, cost_mult, t_key, t_led, t_trd)
+
             if include_funding_carry:
                 for cost_mult in (1.0, 2.0):
                     c_key = f"{sym}/{base_interval}/funding_carry_8h/cost_{int(cost_mult)}x"
@@ -126,26 +153,34 @@ def run_intraday_ablation(
                         )
                     _append_summary(sym, "funding_carry_8h", cost_mult, c_key, c_led, c_trd)
 
+                    def _blend_two(led_a: pd.DataFrame, led_b: pd.DataFrame) -> pd.DataFrame:
+                        cre = 0.5 * led_a["returns"].to_numpy(dtype=float) + 0.5 * led_b["returns"].to_numpy(dtype=float)
+                        cre[0] = 0.0
+                        ieq = float(led_a["equity"].iloc[0])
+                        ceq = ieq * np.cumprod(1.0 + cre)
+                        cpk = np.maximum.accumulate(ceq)
+                        return pd.DataFrame(
+                            {
+                                "time": led_a["time"].to_numpy(dtype=np.int64),
+                                "equity": ceq,
+                                "returns": cre,
+                                "drawdown": ceq / cpk - 1.0,
+                                "cash": np.maximum(ceq, 0.0),
+                                "costs": 0.5 * led_a["costs"].to_numpy(dtype=float) + 0.5 * led_b["costs"].to_numpy(dtype=float),
+                            }
+                        )
+
                     # 50/50 multi-mechanism sleeve: Directional Full Microstructure PA + Delta-Neutral Carry
-                    pa_led = sym_ledgers[("ts2_intraday_full", cost_mult)]
-                    combo_ret = 0.5 * pa_led["returns"].to_numpy(dtype=float) + 0.5 * c_led["returns"].to_numpy(dtype=float)
-                    combo_ret[0] = 0.0
-                    init_eq = float(pa_led["equity"].iloc[0])
-                    combo_eq = init_eq * np.cumprod(1.0 + combo_ret)
-                    combo_peak = np.maximum.accumulate(combo_eq)
-                    combo_led = pd.DataFrame(
-                        {
-                            "time": pa_led["time"].to_numpy(dtype=np.int64),
-                            "equity": combo_eq,
-                            "returns": combo_ret,
-                            "drawdown": combo_eq / combo_peak - 1.0,
-                            "cash": np.maximum(combo_eq, 0.0),
-                            "costs": 0.5 * pa_led["costs"].to_numpy(dtype=float) + 0.5 * c_led["costs"].to_numpy(dtype=float),
-                        }
-                    )
+                    combo_led = _blend_two(sym_ledgers[("ts2_intraday_full", cost_mult)], c_led)
                     m_key = f"{sym}/{base_interval}/combo_pa_carry/cost_{int(cost_mult)}x"
                     daily_frames.append(combo_led.assign(strategy=m_key))
                     _append_summary(sym, "combo_pa_carry", cost_mult, m_key, combo_led, pd.DataFrame())
+
+                    if include_trend_4h:
+                        tc_led = _blend_two(sym_ledgers[("trend_4h_micro", cost_mult)], c_led)
+                        tc_key = f"{sym}/{base_interval}/combo_trend_carry/cost_{int(cost_mult)}x"
+                        daily_frames.append(tc_led.assign(strategy=tc_key))
+                        _append_summary(sym, "combo_trend_carry", cost_mult, tc_key, tc_led, pd.DataFrame())
 
         all_daily = pd.concat(daily_frames, ignore_index=True)
         pd.DataFrame(summary_rows).to_csv(run.dir / "ablation_summary.csv", index=False)
@@ -163,9 +198,24 @@ def run_intraday_ablation(
                 .sort_index()
             )
             if len(day_piv) >= 30 and day_piv.shape[1] >= 2:
+                col_names = list(day_piv.columns)
                 inf = evaluate_matrix(day_piv.to_numpy(dtype=float))
-                inf["names"] = list(day_piv.columns)
+                inf["names"] = col_names
                 save_json(run.dir / "intraday_stats.json", inf)
+                mt_rows = [
+                    dict(
+                        strategy=nm,
+                        mean_day_return=doc["mean"],
+                        sharpe_day=doc["sharpe_per_period"],
+                        psr=doc["psr"],
+                        dsr=doc["dsr"],
+                        hac_p=doc["hac_p"],
+                        fdr_by=doc["fdr_by"],
+                        family_pbo=inf["pbo"],
+                    )
+                    for nm, doc in zip(col_names, inf["columns"])  # type: ignore[arg-type]
+                ]
+                pd.DataFrame(mt_rows).to_csv(run.dir / "multiple_testing_audit.csv", index=False)
 
         if trade_frames:
             pd.concat(trade_frames, ignore_index=True).to_parquet(run.dir / "trades.parquet", index=False)

@@ -11,6 +11,7 @@ import pandas as pd
 from ..config import (
     DEFAULT_INTRADAY_FEE_BPS,
     DEFAULT_INTRADAY_HALF_SPREAD_BPS,
+    DEFAULT_INTRADAY_MAKER_FEE_BPS,
     DEFAULT_INTRADAY_SLIPPAGE_BPS,
     MIN_TP1_ATR,
     RR1_BOUNDS,
@@ -96,6 +97,10 @@ def _total_one_way_cost_rate(cost_mult: float) -> float:
     return bps / 10_000.0
 
 
+def _passive_maker_cost_rate(cost_mult: float) -> float:
+    return (DEFAULT_INTRADAY_MAKER_FEE_BPS * cost_mult) / 10_000.0
+
+
 def simulate_intraday_bars(
     base_df: pd.DataFrame,
     high_df: pd.DataFrame,
@@ -120,6 +125,7 @@ def simulate_intraday_bars(
         raise ValueError("insufficient base_df bars for intraday simulation")
 
     cost_rate = _total_one_way_cost_rate(cost_mult)
+    maker_rate = _passive_maker_cost_rate(cost_mult)
     equity = peak = float(initial_capital)
     pos: ActivePosition | None = None
     pending: PendingTicket | None = None
@@ -159,7 +165,8 @@ def simulate_intraday_bars(
                 nonlocal equity, bar_cost, pos
                 assert pos is not None
                 leg_notional = pos.notional_at_entry * frac * (fill_px / pos.entry)
-                fee = leg_notional * cost_rate
+                leg_rate = maker_rate if reason in ("tp1_half", "tp2") else cost_rate
+                fee = leg_notional * leg_rate
                 gross_pnl = pos.notional_at_entry * frac * sign * (fill_px - pos.entry) / pos.entry
                 equity += gross_pnl - fee
                 bar_cost += fee
@@ -233,7 +240,11 @@ def simulate_intraday_bars(
                     risk_pct = abs(filled_px - sl_c) / filled_px
                     risk_dollars = equity * risk_per_trade_frac
                     notional = min(equity * max_leverage, risk_dollars / max(risk_pct, 1e-6))
-                    entry_fee = notional * cost_rate
+                    is_passive_limit = pending.kind == "limit" and (
+                        (pending.side == "buy" and b_open >= pending.entry)
+                        or (pending.side == "sell" and b_open <= pending.entry)
+                    )
+                    entry_fee = notional * (maker_rate if is_passive_limit else cost_rate)
                     equity -= entry_fee
                     bar_cost += entry_fee
                     pos = ActivePosition(
