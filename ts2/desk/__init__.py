@@ -1,0 +1,25 @@
+"""Offline paper-trading desk, intraday signal workstation, and zero-dependency HTML portal."""
+
+from .paper import (
+    TS2_PAPER_PRESETS,
+    apply_simulated_fills,
+    init_paper_book,
+    load_paper_book,
+    plan_rebalance_from_sample,
+    preview_intraday_signal,
+    run_paper_plan,
+)
+from .portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
+
+__all__ = [
+    "TS2_PAPER_PRESETS",
+    "apply_simulated_fills",
+    "build_experiment_dashboard",
+    "build_research_portal",
+    "discover_audited_runs",
+    "init_paper_book",
+    "load_paper_book",
+    "plan_rebalance_from_sample",
+    "preview_intraday_signal",
+    "run_paper_plan",
+]

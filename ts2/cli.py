@@ -1,0 +1,267 @@
+"""Unified CLI for Trading System 2.0 (Track A Equities, Track B Intraday Ablation, Risk Gate, Audit & Paper Desk)."""
+from __future__ import annotations
+
+import argparse
+import json
+from math import sqrt
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .audit.registry import ExperimentRun, save_json
+from .audit.stats import evaluate_matrix
+from .audit.verify import verify_experiment
+from .config import DataPaths, INTRADAY_TF_PAIR
+from .data.ashare import sha256_file, verify_experiment_file
+from .desk.paper import (
+    TS2_PAPER_PRESETS,
+    init_paper_book,
+    preview_intraday_signal,
+    run_paper_plan,
+)
+from .desk.portal import build_experiment_dashboard, build_research_portal
+from .equities.study import run_equities_study
+from .intraday.ablation import run_intraday_ablation
+from .risk.allocator import ALLOCATION_METHODS
+from .risk.guard import replay_guarded_portfolio
+
+
+def _seal_dashboard(exp_dir: Path) -> Path:
+    """Build `dashboard.html` and add its SHA256 into `complete.json`."""
+    dash = build_experiment_dashboard(exp_dir)
+    comp_path = exp_dir / "complete.json"
+    hashes = json.loads(comp_path.read_text(encoding="utf8"))
+    hashes[dash.name] = sha256_file(dash)
+    save_json(comp_path, hashes)
+    return dash
+
+
+def _align_24x7_to_trading_calendar(crypto_daily_ret: pd.Series, trading_dates: pd.DatetimeIndex) -> pd.Series:
+    """Compound 24/7 weekend/holiday crypto returns onto the immediately following trading session."""
+    c_ret = crypto_daily_ret.sort_index()
+    pos = trading_dates.searchsorted(c_ret.index, side="left")
+    valid = pos < len(trading_dates)
+    if not np.any(valid):
+        return pd.Series(dtype=float)
+    mapped_dates = trading_dates[pos[valid]]
+    compounded = (1.0 + c_ret.iloc[valid]).groupby(mapped_dates).prod() - 1.0
+    return compounded
+
+
+def run_portfolio_gate_study(
+    equities_exp_dir: Path,
+    *,
+    intraday_exp_dir: Path | None = None,
+    paths: DataPaths | None = None,
+) -> Path:
+    """Run Cross-Track Shrunk-Covariance Allocation + RiskGuard comparison across verified sleeve ledgers."""
+    paths = paths or DataPaths()
+    eq_daily = pd.read_parquet(verify_experiment_file(equities_exp_dir, "daily.parquet"))
+    eq_piv = eq_daily.pivot(index="date", columns="strategy", values="returns").sort_index()
+    eq_piv.index = pd.to_datetime(eq_piv.index).normalize()
+
+    candidate_cols = [
+        c
+        for c in [
+            "hedged/all4_dual_ic_im",
+            "hedged/sm_im_b6_fracture_guard",
+            "overlay/all4_asym_downvol",
+            "50-100/flagship",
+            "100-200/flagship",
+            "200-500/flagship",
+            "50-100/biweekly_fast",
+        ]
+        if c in eq_piv.columns
+    ]
+    sleeve_df = eq_piv[candidate_cols].copy()
+
+    # Join Track B 24/7 sleeves (compounding weekend PnL onto next session & slicing to true overlap window)
+    joined_intraday = False
+    if intraday_exp_dir is not None:
+        in_daily = pd.read_parquet(verify_experiment_file(intraday_exp_dir, "daily.parquet"))
+        in_daily["date"] = pd.to_datetime(in_daily["time"], unit="s", utc=True).dt.tz_localize(None).dt.normalize()
+        in_start = in_daily["date"].min()
+        in_end = in_daily["date"].max()
+        overlap_idx = sleeve_df.loc[in_start:in_end].index
+
+        if len(overlap_idx) >= 90:
+            sleeve_df = sleeve_df.loc[overlap_idx].copy()
+            for strat_name in sorted(in_daily["strategy"].unique()):
+                for suffix, tag in [
+                    ("/funding_carry_8h/cost_1x", "carry_8h"),
+                    ("/combo_pa_carry/cost_1x", "pa_carry_combo"),
+                    ("/ts2_intraday_full/cost_1x", "pa_full"),
+                ]:
+                    if strat_name.endswith(suffix):
+                        sym = strat_name.split("/")[0]
+                        g = in_daily[in_daily["strategy"] == strat_name]
+                        d_ret = (1.0 + g["returns"]).groupby(g["date"]).prod() - 1.0
+                        aligned = _align_24x7_to_trading_calendar(d_ret, overlap_idx)
+                        sleeve_df[f"crypto/{sym}_{tag}"] = aligned.reindex(overlap_idx).fillna(0.0)
+                        joined_intraday = True
+
+    sleeve_df = sleeve_df.fillna(0.0)
+
+    protocol = {
+        "track": "portfolio_risk_gate_2_0",
+        "parent_equities": equities_exp_dir.name,
+        "parent_intraday": intraday_exp_dir.name if intraday_exp_dir else None,
+        "cross_asset_overlap_joined": joined_intraday,
+        "window_start": str(sleeve_df.index[0].date()),
+        "window_end": str(sleeve_df.index[-1].date()),
+        "trading_days": len(sleeve_df),
+        "sleeves": list(sleeve_df.columns),
+        "methods": list(ALLOCATION_METHODS),
+    }
+    with ExperimentRun("ts2_portfolio_gate_v20", protocol, paths=paths) as run:
+        daily_frames = []
+        summary_rows = []
+        eval_returns: dict[str, np.ndarray] = {}
+        for method in ALLOCATION_METHODS:
+            led, w_df = replay_guarded_portfolio(
+                sleeve_df,
+                method=method,
+                lookback=60,
+                rebalance_every=20,
+                max_sleeve_weight=0.35,
+                max_drawdown_stop=0.15,
+            )
+            w_df.to_csv(run.dir / f"weights_{method}.csv")
+            key = f"gate/{method}"
+            daily_frames.append(
+                led[["equity", "returns", "drawdown", "cash", "turnover", "costs"]]
+                .assign(strategy=key)
+                .reset_index()
+                .rename(columns={"index": "date"})
+            )
+            r = led["returns"].iloc[60:]
+            eval_returns[method] = r.to_numpy(dtype=float)
+            wealth = (1.0 + r).cumprod()
+            n_years = len(r) / 242.0
+            ann = float(wealth.iloc[-1] ** (1.0 / n_years) - 1.0) if n_years >= 1.0 else float(wealth.iloc[-1] - 1.0)
+            sd = float(r.std(ddof=1))
+            sr = float(r.mean() / sd * sqrt(242.0)) if sd > 1e-12 else 0.0
+            dd = float((wealth / wealth.cummax().clip(lower=1.0) - 1.0).min())
+            summary_rows.append(
+                dict(
+                    method=method,
+                    net_return=float(wealth.iloc[-1] - 1.0),
+                    annual_return=ann,
+                    sharpe=sr,
+                    max_drawdown=dd,
+                    mean_invested=float(w_df.iloc[60:].sum(axis=1).mean()),
+                    total_turnover=float(led["turnover"].sum()),
+                )
+            )
+        pd.DataFrame(summary_rows).to_csv(run.dir / "gate_summary.csv", index=False)
+
+        if len(next(iter(eval_returns.values()))) >= 30:
+            m_names = list(eval_returns.keys())
+            mat = np.column_stack([eval_returns[m] for m in m_names])
+            inf = evaluate_matrix(mat)
+            inf["names"] = m_names
+            save_json(run.dir / "tests.json", inf)
+            mt_rows = [
+                dict(
+                    strategy=f"gate/{m}",
+                    mean_day_return=doc["mean"],
+                    sharpe_day=doc["sharpe_per_period"],
+                    psr=doc["psr"],
+                    dsr=doc["dsr"],
+                    hac_p=doc["hac_p"],
+                    fdr_by=doc["fdr_by"],
+                    family_pbo=inf["pbo"],
+                )
+                for m, doc in zip(m_names, inf["columns"])  # type: ignore[arg-type]
+            ]
+            pd.DataFrame(mt_rows).to_csv(run.dir / "multiple_testing_audit.csv", index=False)
+
+        pd.concat(daily_frames, ignore_index=True).to_parquet(run.dir / "daily.parquet", index=False)
+        return run.dir
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ts2", description="Trading System 2.0 Unified CLI")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_eq = sub.add_parser("equities-study", help="Run Track A A-share orthogonal multi-factor 2.0 study")
+    p_eq.add_argument("--no-biweekly", action="store_true")
+
+    p_in = sub.add_parser("intraday-ablate", help="Run Track B intraday Price Action & Microstructure ablation")
+    p_in.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
+    p_in.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
+    p_in.add_argument("--months", nargs="*", default=None)
+    p_in.add_argument("--include-carry", action="store_true", help="Include 8h delta-neutral funding carry & combo sleeves")
+
+    p_gt = sub.add_parser("portfolio-gate", help="Run Cross-Track Shrunk-Covariance & RiskGuard study")
+    p_gt.add_argument("--equities-exp", type=Path, required=True)
+    p_gt.add_argument("--intraday-exp", type=Path, default=None)
+
+    p_vf = sub.add_parser("verify", help="Independently audit an experiment directory and optional replica")
+    p_vf.add_argument("experiment_dir", type=Path)
+    p_vf.add_argument("--replica", type=Path, default=None)
+
+    sub.add_parser("portal", help="Rebuild unified offline HTML research portal")
+
+    p_pi = sub.add_parser("paper-init", help="Initialize local offline paper-trading book")
+    p_pi.add_argument("book_dir", type=Path)
+    p_pi.add_argument("--preset", default="ts2_sm_hedged_im", choices=sorted(TS2_PAPER_PRESETS))
+    p_pi.add_argument("--capital", type=float, default=1_000_000.0)
+    p_pi.add_argument("--overwrite", action="store_true")
+
+    p_pp = sub.add_parser("paper-plan", help="Generate offline A-share board-lot rebalance sheet")
+    p_pp.add_argument("book_dir", type=Path)
+    p_pp.add_argument("--date", default=None)
+    p_pp.add_argument("--apply-fills", action="store_true")
+
+    p_ip = sub.add_parser("intraday-preview", help="Preview causal intraday PA + Microstructure diagnostic card")
+    p_ip.add_argument("--symbol", default="BTCUSDT")
+    p_ip.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
+    p_ip.add_argument("--months", nargs="*", default=None)
+
+    args = parser.parse_args(argv)
+    if args.cmd == "equities-study":
+        out = run_equities_study(include_biweekly_mid=not args.no_biweekly)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "intraday-ablate":
+        high_tf = INTRADAY_TF_PAIR[args.interval]
+        months = tuple(args.months) if args.months else None
+        out = run_intraday_ablation(
+            symbols=tuple(args.symbols),
+            base_interval=args.interval,
+            high_interval=high_tf,
+            months=months,
+            include_funding_carry=args.include_carry,
+        )
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "portfolio-gate":
+        out = run_portfolio_gate_study(args.equities_exp, intraday_exp_dir=args.intraday_exp)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "verify":
+        rep = verify_experiment(args.experiment_dir, replica_dir=args.replica)
+        print(json.dumps(rep, indent=2, ensure_ascii=False))
+    elif args.cmd == "portal":
+        p = build_research_portal()
+        print(json.dumps({"portal": str(p)}, ensure_ascii=False))
+    elif args.cmd == "paper-init":
+        bp = init_paper_book(args.book_dir, preset=args.preset, capital=args.capital, overwrite=args.overwrite)
+        print(json.dumps({"paper_book": str(bp)}, ensure_ascii=False))
+    elif args.cmd == "paper-plan":
+        csv_p, md_p, summ = run_paper_plan(args.book_dir, signal_date_str=args.date, apply_fills=args.apply_fills)
+        print(json.dumps({"csv": str(csv_p), "markdown": str(md_p), "summary": summ}, indent=2, ensure_ascii=False))
+    elif args.cmd == "intraday-preview":
+        m_tup = tuple(args.months) if args.months else None
+        card = preview_intraday_signal(args.symbol, args.interval, months=m_tup)
+        print(json.dumps(card, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

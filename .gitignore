@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+experiments/*/daily.parquet
+experiments/*/orders.parquet
+experiments/*/trades.parquet

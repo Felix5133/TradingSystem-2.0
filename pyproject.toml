@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ts2"
+version = "2.0.0"
+description = "Dual-track unified quantitative research, orthogonal multi-factor, intraday microstructure, and portfolio risk system (2.0)"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "pyarrow>=17.0",
+    "scipy>=1.14",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8.0"]
+
+[tool.setuptools.packages.find]
+include = ["ts2*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-qs"

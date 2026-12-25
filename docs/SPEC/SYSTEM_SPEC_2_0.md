@@ -1,0 +1,50 @@
+# 交易系统 2.0 系统技术规范（`SYSTEM_SPEC_2_0`）
+
+## 1. 设计目标与硬性边界
+
+1. **只读上游数据契约**：所有上游数据目录（`d:\交易系统\data\ashare`、`d:\交易系统\data\raw`、`d:\交易系统\data\processed`、`d:\交易系统\experiments\65e1e35e1d1b4f3f8f51903af5e89736`）以及三套前代仓库（`d:\交易系统1.0`、`d:\交易系统`、`d:\Self-Evolving_Trader`）均严格只读，加载阶段逐文件校验 SHA256 或官方 `.CHECKSUM`。
+2. **离线安全不变量**：`ts2.config.DEPLOYABLE = False`、`ts2.config.HOLDOUT_PROMOTED = False`，不包含任何交易所/券商 API 私钥读取或实盘下单网络请求。
+3. **样本诚实性**：2020–2025（A 股主历史样本，72 个月）、2026.01–09（A 股已查看扩展期，9 个月）及 2024.01–2025.04（加密永续已查看研究期）统一标记为已查看研究样本（`Research / Seen Extension`），严禁包装为独立封存集。
+
+## 2. 赛道 A（`ts2.equities`）技术规范
+
+### 2.1 正交因子配方与 VIF 门控（目标 `VIF < 1.5`）
+
+所有因子均在 `(date, band, industry)` 内执行双侧 2.5% 缩尾后的横截面百分位秩映射（金融行业剔除应计现金流项，仅保留 ROE 质量秩）：
+
+- **`ts2_small_def3`（20–50 亿防守 3 因子）**：
+  $$S_{\text{small}} = 0.45 f_{\text{ivol}} + 0.25 f_{\text{quality\_clean}} + 0.30 f_{\text{value\_ep}}$$
+- **`ts2_ortho_mid`（50–100 亿、100–200 亿中盘正交 5 因子）**：
+  - 双核低波融合 $f_{\text{lowvol\_blend}} = \text{Rank}(0.5 f_{\text{ivol}} + 0.5 f_{\text{parkinson}})$；
+  - 残差上影线 $f_{\text{upper\_shadow\_ortho}}$：先在 `(date, band)` 内对 $(f_{\text{ivol}}, f_{\text{parkinson}})$ 做带截距 OLS 回归取残差，再于 `(date, band, industry)` 重排分位数；
+  $$S_{\text{mid}} = 0.35 f_{\text{lowvol\_blend}} + 0.10 f_{\text{upper\_shadow\_ortho}} + 0.20 f_{\text{quality\_clean}} + 0.20 f_{\text{value\_ep}} + 0.15 f_{\text{roe\_stability}}$$
+- **`ts2_ortho_large`（200–500 亿中大盘双估值锚正交 5 因子）**：
+  - 为消除 $\text{E/P} = \text{ROE} \times \text{B/P}$ 的三变量对数共线三角，将 $f_{\text{value\_ep}}$ 与 $f_{\text{value\_bp}}$ 先 50/50 融合并在 `(date, band, industry)` 重排为双估值锚 $f_{\text{value\_blend}}$（30% 权重，等价于 15% E/P + 15% B/P）：
+  $$S_{\text{large}} = 0.30 f_{\text{lowvol\_blend}} + 0.10 f_{\text{upper\_shadow\_ortho}} + 0.15 f_{\text{quality\_clean}} + 0.30 f_{\text{value\_blend}} + 0.15 f_{\text{roe\_stability}}$$
+- **`ts2_biweekly_fast`（10 交易日双周频中盘快变量增强配方）**：
+  $$S_{\text{fast}} = 0.25 f_{\text{lowvol\_blend}} + 0.15 f_{\text{quality\_clean}} + 0.10 f_{\text{value\_ep}} + 0.10 f_{\text{roe\_stability}} + 0.25 f_{\text{overnight\_rev}} + 0.15 f_{\text{turn\_cv}}$$
+
+### 2.2 组合构建、新仓跳空过滤与动态 Beta 对冲
+
+- **持仓状态感知的新开仓跳空过滤（`entry_gap_exclude_fraction = 0.20`）**：仅对**尚未持有**的新候选标的剔除各市值带内过去 20 日最大绝对隔夜跳空（`max_gap_20d`）最极端的 20%，已持有老仓位不受干扰，从而在不增加双边换手的前提下规避事件跳空风险。
+- **整手执行与摩擦核算**：信号日 `T` 收盘产出目标，执行日 `T+1` 未复权收盘整手成交（科创板 `688*` 为 200 股起步、其余 100 股整手），叠加佣金（1.5 bps，最低 5 元）、过户费（0.1 bps）、三段式历史印花税（10/5 bps）与 $0.1 \sigma \sqrt{Q/\text{ADV}}$ 冲击成本（上限 5%）。
+- **动态 OLS Beta 对冲、双指数市值匹配与风格断裂实质降敞口**：
+  - 单指数模式（`hedged/sm_im_b6_fracture_guard`）：过去 60 交易日无前视 OLS 估计组合相对中证 1000（`000852`）的滚动 $\hat{\beta}_{60}$；当 $\text{corr}_{60} < 0.65$ 且 $\hat{\beta}_{60} < 0.50$ 时判定为微盘与对冲指数风格脱钩，同时压降空头期货对冲比并将股票多头总敞口实质缩减 25%（计入双边股票调仓摩擦）。
+  - 双指数市值匹配模式（`hedged/all4_dual_ic_im`）：将 20–100 亿（含 50–100 亿双周快变量）子腿精确匹配中证 1000（IM，6.0%/年贴水假设），将 100–500 亿（含 100–200 亿双周快变量）子腿精确匹配中证 500（IC，4.5%/年贴水假设），隔离单一市值带基差断裂传染。
+  - 下行非对称风控叠层（`overlay/all4_asym_downvol`）：仅在指数跌破滞后 60 日均线且下行半方差超限时收缩总敞口，牛市高波动上行期永不误降仓位。
+
+## 3. 赛道 B（`ts2.intraday`）技术规范
+
+1. **高周期严格因果对齐与完备桶重采样**：任意决策时刻 `t`（由基础周期 `close_time` 定义）仅可见 `high_bar.close_time <= t` 的已完全收盘高周期 K 线；当请求 `2h / 4h / 1d` 且原生月度归档缺省时，`resample_bars_causally` 仅聚合满额完备的 `1h` K 线桶（`open/high/low/close/volume/taker_buy_volume/trade_count/funding` 与原生归档逐字段误差 `< 1e-9`）。
+2. **零前视冻结价值区（Frozen VP）**：判定区间边缘接受/拒绝突破时，对比基准严格锁定 `bars[:-2]` 先验窗口的 `frozen_vah / frozen_val`（4H 波段自动扩展至多日 54 根 K 线分布），彻底杜绝突破 K 线自身成交量污染价值区边界。
+3. **同源订单流单票聚合（Single-Vote Aggregator）**：将成交笔数归一化主动买卖失衡（Trade-Flow Imbalance）、被动吸收（Passive Absorption）、盘口 OFI 与持续驻留大墙合并为单一有界得分 `flow_vote ∈ [-1, +1]`，避免多重共线指标重复计票。
+4. **盈亏比、仓位管理与 8H 资金费率套利双机制**：
+   - `RR1 ∈ [1.0, 1.5]` **仅微调止损 SL**（严禁人为下压结构目标位 TP1，且调整后 SL 不得跨越入场价）；
+   - 触及 `TP1` 平半仓（50%）并**保持原始结构止损位不变**（严禁平推保本），剩余半仓博取 `TP2`；
+   - `simulate_funding_carry`：基于已结算 8h 资金费率 9/21 次结算快慢均值迟滞状态机，`i` 棒收盘出信号、`i+1` 棒建平仓（严格满足 `signal_time < entry_time`），每次进出双边扣除现货多头 + 永续空头**双腿**摩擦（1x = 15 bps/次，2x = 30 bps/次）。
+
+## 4. 跨赛道风控网关（`ts2.risk`）与独立审计（`ts2.audit`）
+
+- **周末复利无损跨资产对齐与收缩协方差配置**：24/7 加密日收益将周末及节假日净值复利归并至紧邻下一交易日并截取真实共同样本窗（消除零填充对协方差的低估失真）；样本协方差统一施加 $\Sigma_{\text{shrunk}} = (1-\delta)\Sigma + \delta \cdot \text{diag}(\Sigma)$（默认 $\delta = 0.05$），支持 `equal`、`inverse_vol`、`risk_parity`、`hrp`、`mean_variance`、`kelly` 六种配置器。
+- **硬风控网关（`RiskGuard`）**：统一拦截单子策略权重上限（35%）、总杠杆上限（1.0x）、目标年化波动率缩放（12%）与组合回撤阶梯熔断（回撤达 75% 阈值减半仓、达 100% 阈值清仓保护）。
+- **多重假设检验与不可变双跑核验（`verify --replica`）**：全实验自动输出 Newey-West HAC $p$ 值、任意相关 Benjamini-Yekutieli FDR $q$ 值、移动分块自助法 95% 置信区间、PSR/DSR 及 CSCV PBO 过拟合概率（`multiple_testing_audit.csv`），并由独立审计器校验双跑全产物 SHA256 完全一致。

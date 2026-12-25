@@ -1,0 +1,175 @@
+# 交易系统 2.0 架构与演进方案（双线统一深模块设计）
+
+> **设计基石**
+> - **继承实证精华**：全面吸收 [EFFECTIVE_FACTORS_AND_INDICATORS.md](file:///d:/交易系统2.0/docs/EFFECTIVE_FACTORS_AND_INDICATORS.md) 中经 `交易系统`（24 轮证伪）、`交易系统1.0`（V1.0–V2.2 正交去共线与动态对冲）与 `Self-Evolving_Trader`（价格行为 + 微观订单流 + 冻结价值区 + 期权偏度）验证的有效因子与风控机制，从架构层剔除全部已证伪项。
+> - **深模块准则（Deep Modules）**：仅在**真正存在双线多态实现（Two-Adapter Rule）**的位置设立外部接缝（Seam）——即时点因果数据底座、组合资金分配与硬风控网关、不可变实验审计与统计推断、本地模拟盘与信号工作台；绝不强行把“A 股横截面整手撮合”与“日内逐棒/Tick 订单流撮合”拍平成浅薄的透传接口。
+> - **安全与研究红线**：上游行情归档严格只读（SHA256 校验）；零交易私钥、零自动实盘发单；每次实验独占 `experiments/<UUID>/` 目录并通过独立 `verify` 审计；严禁将已查看历史样本（2020–2026）升级为独立封存集（Holdout）。
+
+---
+
+## 一、系统总体分层与四大共享接缝（Seams）
+
+```mermaid
+flowchart TD
+    subgraph Upstream["只读上游数据源 (Read-Only Primary Data)"]
+        D1["d:/交易系统/data/ashare (日线/季报TTM/股本/申万行业/指数/CH-3)"]
+        D2["D:/MT5_K线数据 & D:/MT5_tick数据 (M15/H1 + 毫秒Tick)"]
+        D3["Binance 公开归档与实时只读流 (K线/depth@100ms/aggTrade/永续OI/期权EAPI)"]
+    end
+
+    subgraph Seam1["接缝 1 · 时点因果数据底座 (ts2.data.CausalStore)"]
+        A1["ASharePITAdapter (available_date < t 严格滞后与哈希核验)"]
+        A2["MultiTFMicroAdapter (已收盘K线 close_time <= t + 序列连续性/过期熔断)"]
+    end
+
+    subgraph Engines["双线深度策略与撮合内核 (各自高内聚，拒绝伪抽象)"]
+        subgraph TrackA["赛道 A · A股横截面正交多因子与对冲引擎 (ts2.equities)"]
+            EA1["正交因子管道 (三维百分位秩 + 逐截面OLS去共线 VIF < 1.5)"]
+            EA2["异构组合构建 (分档配方 + 10d双周快变量袖套 + 行业席位 + score_invvol + 新仓跳空过滤)"]
+            EA3["A股实盘口径撮合与动态对冲 (整手/涨跌停/分期印花税/1%ADV + 60d滚动OLS Beta IM对冲)"]
+        end
+        subgraph TrackB["赛道 B · 多品种日内价格行为与微观结构引擎 (ts2.intraday)"]
+            EB1["微观特征组 (EMA20/ATR14 + 冻结价值区accept/reject + 三层CVD背离 + 被动吸收 + 防晃点热力墙 + 期权RR25)"]
+            EB2["防共线一票制聚合 & 23维分块宏平均经验卡检索 + 决策器接口 (Rule / Hybrid / LLM)"]
+            EB3["结构铁律执行引擎 (区间与TP1 >= 3 ATR + RR1锁[1.0,1.5]调SL + TP1平半仓锁原SL博TP2 + Tick判先后)"]
+        end
+    end
+
+    subgraph Seam2["接缝 2 · 跨策略资金配置与硬风控网关 (ts2.risk.PortfolioGate)"]
+        R1["5%对角收缩协方差配置器 (允许留现的 Kelly / Mean-Variance / 风险平价)"]
+        R2["组合硬限额网关 (日亏2%锁/回撤10%停/相关簇|ρ|>=0.85限40%/尾部2.5% CVaR<=1%)"]
+        R3["A股专属风控叠加 (非对称下行半波动+MA60门控 + 60d corr<0.65 & beta<0.50 风格撕裂降杠杆)"]
+    end
+
+    subgraph Seam3["接缝 3 · 不可变实验审计与统计推断中心 (ts2.audit)"]
+        V1["独占 UUID 实验账本 (protocol.json -> 标准Ledger/Orders -> complete.json SHA256)"]
+        V2["独立核账器 verify (零前视 t_sig < t_fill / 现金非负 / 权益费用恒等式 / --replica 双跑逐字节一致)"]
+        V3["统计推断与消融套件 (Bartlett HAC / 区块自助 / BY多重校正 / PBO / CH-3归因 / VIF / 单步反事实消融)"]
+    end
+
+    subgraph Seam4["接缝 4 · 本地模拟盘与离线交互看板 (ts2.desk)"]
+        W1["状态化模拟账本 (A股月/双周整手调仓单生成器 + 多品种日内实时看盘状态机)"]
+        W2["零外链暗黑交互门户 (portal.html 实验总览 + 因子IC/VIF/回撤解剖 + K线/热力墙/价值区回放)"]
+    end
+
+    D1 --> A1
+    D2 --> A2
+    D3 --> A2
+    A1 --> TrackA
+    A2 --> TrackB
+    TrackA --> Seam2
+    TrackB --> Seam2
+    TrackA --> Seam3
+    TrackB --> Seam3
+    Seam2 --> Seam3
+    Seam2 --> Seam4
+    Seam3 --> W2
+```
+
+---
+
+## 二、目录结构规划（`d:\交易系统2.0`）
+
+采用单包模块化布局 `ts2/`（Python $\ge 3.11$，核心依赖仅 `numpy`、`pandas`、`pyarrow`、`scipy`，Web/流选配 `httpx`、`fastapi`、`websocket-client`，保持核心回测零网络依赖）：
+
+```text
+d:\交易系统2.0\
+├── AGENTS.md                        # 仓库工作铁律（中文、只读上游、UUID实验、独立核账、禁止部署未封存策略）
+├── pyproject.toml                   # 包定义 (ts2)、依赖与 pytest 配置
+├── docs\
+│   ├── EFFECTIVE_FACTORS_AND_INDICATORS.md  # [已交付] 三大前代系统有效因子与证伪避坑总表
+│   ├── ARCHITECTURE_2_0.md                  # [本文档] 2.0 双线统一深模块架构与演进路线图
+│   ├── RESEARCH_PROTOCOL_2_0.md             # 时点防前视、交易成本假设、多重检验与封存红线协议
+│   ├── SPEC\                                # 各阶段预注册规格文档 (Phase 1 ~ Phase 5)
+│   └── LOGS\                                # 实施与双跑核账日志 (YYYY-MM-DD.md)
+├── ts2\
+│   ├── __init__.py
+│   ├── config.py                    # 只读上游路径映射、市值档常量、默认费率表与风控硬阈值
+│   ├── data\                        # 【深模块 1】时点因果数据底座
+│   │   ├── store.py                 # CausalStore 统一只读接口与 SHA256 清单校验
+│   │   ├── ashare.py                # A股日线/未复权OHLCV/季报TTM/历史股本/时点行业/指数/CH-3加载器
+│   │   └── intraday.py              # 多周期闭合K线 (close_time <= t)、MT5 Tick 与衍生品快照对齐加载器
+│   ├── equities\                    # 【赛道 A】A股横截面正交多因子与期指对冲内核
+│   │   ├── factors.py               # 精选有效因子集 (双核低波/ROE稳定性/金融修正质量/EP/BP/上影线/隔夜减日内/成交额CV)
+│   │   ├── ortho.py                 # (date, band, industry) 百分位秩 + 逐截面 OLS 正交残差 + 实时 VIF 审计器
+│   │   ├── portfolio.py             # 分档异构配方、10d双周频袖套、精确行业席位、score_invvol、留仓迟滞与新仓跳空过滤
+│   │   ├── execution.py             # 未复权整手/科创200股、涨跌停拒单、分期印花税、0.1%~1% ADV上限、除权分红与退市核销
+│   │   └── hedge.py                 # 60d 滚动 OLS 动态 Beta 对冲 (0.08死区 + 贴水计提) & 相关性坍塌 (<0.65) 风格撕裂监控
+│   ├── intraday\                    # 【赛道 B】多品种价格行为、微观结构订单流与局回放内核
+│   │   ├── microstructure.py        # 冻结价值区 accept/reject、三层波段CVD背离、被动吸收、批次OFI/深度恢复、防晃点热力墙、期权RR25
+│   │   ├── aggregator.py            # 主动订单流“防共线一票制”合成器 & 23维六模块等权宏平均经验卡检索器
+│   │   ├── deciders.py              # Decider 接缝：确定性规则基准 (RuleDecider)、混合门控 (HybridDecider)、LLM 价格行为决策器
+│   │   └── engine.py                # 3 ATR 空间门控、RR1∈[1.0,1.5] 只调SL、TP1平半仓锁原SL博TP2、同棒Tick判先后与真实点差/滑点扣费
+│   ├── risk\                        # 【深模块 2】跨策略资金分配与硬风控网关
+│   │   ├── allocator.py             # 5% 对角收缩协方差允许留现的 Kelly / Mean-Variance / 风险平价跨袖套配置器
+│   │   └── guard.py                 # 组合硬限额网关 (日亏2%/回撤10%/高相关簇40%/CVaR<=1%/非对称下行半波动叠加)
+│   ├── audit\                       # 【深模块 3】不可变实验登记、独立核账与统计推断
+│   │   ├── registry.py              # 独占 UUID 目录生命周期 (protocol.json -> 产物 -> complete.json / failed.json)
+│   │   ├── verify.py                # 独立审计器 (时序零前视、现金非负、权益与费用逐日恒等式、--replica 双跑核对)
+│   │   └── stats.py                 # Bartlett HAC、区块自助、BY FDR 校正、DSR/PBO、CH-3 归因、回撤四因子解剖、单步反事实消融
+│   ├── desk\                        # 【深模块 4】本地模拟盘账本与零外链看板
+│   │   ├── paper.py                 # 状态化本地模拟账本 (A股调仓单 CSV/MD + 日内多品种检查点恢复)
+│   │   ├── portal.py                # 零外链单文件 HTML 交互研究门户与回放看板生成器
+│   │   └── live_feed.py             # [选配隔离模块] 仅连接公开只读行情流 (Binance/MT5)，物理隔离任何下单能力
+│   └── cli.py                       # 统一命令行入口 (equities-study, intraday-ablate, portfolio-gate, verify, portal, paper)
+├── experiments\                     # 本地不可变实验产出目录 (<UUID>/ + portal.html)
+├── paper_desk\                      # 本地模拟盘持久化工作区
+└── tests\                           # 对齐深模块外部接口的测试套件（防前视篡改测试、双跑确定性、恒等式、边界风控）
+```
+
+---
+
+## 三、核心深模块接口契约与关键升级点
+
+### 3.1 `ts2.data`：把防前视锁进数据底座内部
+- **外部接口极简**：
+  - `store.load_ashare_panel(as_of=...) -> AShareSnapshot`
+  - `store.load_intraday_context(symbol, base_tf, as_of=...) -> IntradayContext`
+- **隐藏的深度实现**：
+  1. 季报 TTM 流自动按 `max(statutory_deadline, actual_announcement_date) < signal_date` 截断，股本变更按 `max(effective_date, announce_date) < signal_date` 对齐；测试中篡改 `t+1` 起所有价格与财报，`t` 时刻因子值必须逐位不变。
+  2. 多周期日内上下文强制过滤大周期 `close_time <= base_close_time`；微观流遇到时间断档或序列号跳变（`pu != lastUpdateId`）自动重置 CVD 起点或丢弃重建盘口，过期快照（盘口 $>90\text{s}$、逐笔流 $>120\text{s}$、期权/分布 $>180\text{s}$）直接置 `unavailable` 跳过，**严禁填 0 冒充中性信号**。
+
+### 3.2 `ts2.equities`：直接落地“正交五维慢变量 + 双周快变量 + 风格撕裂保护”
+相比 `交易系统1.0` V2.2 与 `交易系统` R24，2.0 在 A 股引擎做三项实质融合升级：
+1. **固化正交因子库并彻底移除负贡献项**：
+   - **彻底删除** `f_liquidity` 正向打分、`f_fund_mom`（盈利增速）、`RSI_14`、`new_smart_vol_spread` 等已证伪因子；
+   - **主力慢变量五因子（全员 `VIF < 1.45`）**：
+     - 双核低波 `f_lowvol_blend`（`0.5 * f_ivol + 0.5 * new_parkinson_vol` 行业内重排秩）
+     - 跨期盈利稳健度 `new_roe_stability`（近 4–8 季 TTM ROE 负标准差）
+     - 金融修正盈利质量 `f_quality_clean`（金融剔除现金流应计项）
+     - 估值锚：`20-200` 亿用 `f_value_ttm`（E/P）；`200-500` 亿融合 `cand_bp`（B/P，继承 `交易系统` R16/R24 大盘 +456 bps 增益）
+     - 正交微观抛压 `new_upper_shadow_ortho`（对 `f_ivol, new_parkinson_vol` 横截面 OLS 取残差）
+   - **10 交易日双周频中盘快变量袖套（`50-200` 亿可选增强）**：纳入 `cand_overnight_rev`（隔夜动量减日内反转）与 `cand_turn_cv`（20 日成交额变异系数稳定性）。
+2. **吸收 `交易系统` R20/R22 的“仅限新仓隔夜跳空过滤”**：
+   - 在 `portfolio.build_targets` 中原生支持 `entry_gap_exclude_pct = 0.20`：剔除同行业近 20 日最大隔夜跳空 $|\text{Open}/\text{PreClose} - 1|$ 最高 20% 的**未持仓候选**，豁免在册持仓，零换手代价压降尾部跳空回撤。
+3. **升级 V2.2 风格基差撕裂保护开关（可选预注册对照）**：
+   - 在 `hedge.py` 的 60 日滚动 OLS 动态 Beta 对冲（`beta_deadband=0.08`）基础上，输出实时诊断指标 `rolling_corr_60` 与 `realized_beta_60`，提供预注册对照模式：当 `rolling_corr_60 < 0.65` 且 `realized_beta_60 < 0.50`（多空双杀型基差撕裂态）时切换至非对称下行保护或缩减空头过冲敞口。
+
+### 3.3 `ts2.intraday`：补齐 `Self-Evolving_Trader` 缺失的定量消融与真实摩擦基准
+针对 `Self-Evolving_Trader` 原仓库明确遗留的两大空白（*“辅助数据是否有帮助未评估”* 与 *“默认零点差/零滑点/零手续费”*），2.0 在保留其全部高价值机制的同时做工程级加固：
+1. **固化六大有效微观与结构支柱 + 强制防共线“一票制”**：
+   - 结构底盘：`EMA20` 斜率/同侧占比/`20 Gap Bars` + Wilder `ATR(14)` + 空间门槛 `≥ 3.0 ATR`；
+   - 冻结价值区：突破前独立窗口 `[frozen_val, frozen_vah]` 的 `accept_above/below` 与 `reject_above/below` + `HVN (≥1.5×)` / `LVN (≤0.3×)`；
+   - 订单流一票制聚合器（`FlowVoteAggregator`）：将 `Δ`、`imbalance`、三层 `CVD 背离`（20 根收盘 + 40 根影线扫损 + `1.0 ATR` 摆动锚点含尾端补偿）、批次 `OFI (1m/5m)`、永续 `taker_ratio` 归一为单一的 **主动流共振分 `[-1, +1]`** 与 **被动吸收标志 `ABSORPTION_CANDIDATE`**（失衡 $\ge 40\%$ + 推进 $\le 1\text{ spread}$ + 五档深度恢复 $\ge 70\%$），从代码层杜绝重复计票；
+   - 盘口与期权波动背景：防晃点持续性热力墙（`≥ 2×` 中位数且连续 `≥ 3~40 min`）+ `±1 ATR` 挂单比 + 期权双边平值 `ATM IV` 与无外推 `RR25`（高 `ATM IV` + 高 `oi_change_pct` 自动提示放宽结构缓冲）。
+2. **引入 `Decider` 接缝与定量消融实验台（`intraday-ablate`）**：
+   - 提供确定性规则决策器 `RuleDecider`（纯价格行为结构 vs 逐项叠加冻结价值区 / 订单流一票 / 期权波动过滤）与 `LLMDecider` 共享完全相同的 `EpisodeEngine`；
+   - 默认强制启用真实交易摩擦（如永续/黄金实盘点差 + 滑点 + 手续费，并内置 `2×` 摩擦压力路径），用单步反事实净差与整局期望 $E[R]$ 定量验证每一项微观因子的真实边际贡献！
+3. **保留经 96 局验证的结构出场铁律**：
+   - `RR1 ∈ [1.0, 1.5]` 越界只移 `SL` 不改 `Entry/TP1`；`TP1` 平半仓后**永久锁死原结构止损博 `TP2`（禁止移保本）**；同根 K 线止损止盈冲突优先用 Tick 序列判定先后。
+
+### 3.4 `ts2.risk` & `ts2.audit`：双线共用的组合防火墙与审计底座
+- **跨策略资金分配（`PortfolioGate`）**：无论是将“A 股中小盘 IM 对冲袖套 + A 股大中盘正交多头袖套 + 双周快变量袖套”组合，还是将“BTC/ETH/XAU 多品种日内与 1h 动量/突破袖套”组合，统一通过 **5% 对角收缩协方差允许留现的 Kelly / Mean-Variance / 风险平价分配器** 拟定目标权重，并过 **`RiskGuard`** 硬检查（日亏 2% 熔断、峰值回撤 10% 停机、$|\rho| \ge 0.85$ 相关簇上限 40%、年化波动 ≤15%、最差 2.5% 尾部 CVaR ≤1%）。
+- **独立双跑审计（`verify`）**：每次运行必须通过 `ts2 verify <RUN1> --replica <RUN2>`，核验 SHA256 清单、零前视时序、非负现金以及日净值与交易费用的精确复利恒等式。
+
+---
+
+## 四、分阶段实施路线图（Roadmap）
+
+| 阶段 | 里程碑名称 | 核心交付内容 | 验收标准（Definition of Done） |
+| :--- | :--- | :--- | :--- |
+| **Phase 1** | **工程骨架、因果数据底座与独立审计器** | 初始化 `pyproject.toml`、`AGENTS.md`、`RESEARCH_PROTOCOL_2_0.md`；实现 `ts2.data`（只读挂载 `d:\交易系统\data\ashare` 与本地 K 线/Tick 归档，含 SHA256 与防前视截断）及 `ts2.audit`（UUID 注册器、`verify` 审计器、HAC/BY/PBO/VIF 统计引擎）。 | `pytest` 覆盖篡改未来数据零泄露测试、账本恒等式篡改拦截测试与双跑 SHA256 一致性测试全部通过。 |
+| **Phase 2** | **赛道 A：A 股正交多因子 2.0 与动态对冲引擎** | 实现 `ts2.equities`：双核低波 `f_lowvol_blend`、`new_roe_stability`、`f_quality_clean`、`f_value_ttm`/`cand_bp`、`new_upper_shadow_ortho` + `10d` 双周快变量（`cand_overnight_rev`、`cand_turn_cv`）；集成行业席位、`score_invvol`、**仅限新仓隔夜跳空过滤 `entry_gap`** 与 60d 动态 Beta IM 对冲 + 风格撕裂监控。 | 在只读历史归档上双跑复现通过 `verify --replica`；全因子 `VIF < 1.5`；输出与 V2.0/R22 基线严格对齐的净收益、CH-3 归因与 3× 摩擦压力报告。 |
+| **Phase 3** | **赛道 B：日内价格行为 + 微观订单流引擎与定量消融** | 实现 `ts2.intraday`：`EMA20/ATR14`、零泄露冻结价值区 `accept/reject`、三层波段 CVD 背离、被动吸收 `ABSORPTION`、批次 `OFI`/深度恢复、防晃点热力墙、期权 `ATM IV/RR25`、一票制聚合器、23 维宏平均经验卡检索及 `3 ATR / 半仓锁原SL` 扣费撮合引擎；实现确定性 `RuleDecider` 消融台与 `LLMDecider` 适配器。 | 篡改未收盘大周期与未来 Tick 零泄露测试通过；在真实手续费/点差及 2× 摩擦下跑通 `PA基准 vs +各微观因子` 的定量消融对照实验。 |
+| **Phase 4** | **双线统一组合风控网关与资金配置层** | 实现 `ts2.risk`：5% 对角收缩协方差允许留现的 Kelly / Mean-Variance / 风险平价跨袖套分配器 + `RiskGuard` 硬限额网关（日亏/总回撤熔断、相关簇缩放、尾部 CVaR 限额、非对称下行半波动叠加、对冲相关性坍塌预警）。 | 极端压力合成场景与真实历史回撤期（如 2024 微盘冲击、2025 加密回撤、2026Q2 风格撕裂）下风控熔断与降仓行为 100% 符合确定性规格。 |
+| **Phase 5** | **本地模拟盘工作台与零外链统一看板** | 实现 `ts2.desk`：A 股月/双周整手调仓清单生成器 + 日内多品种只读实时监控面板 + 零外链单文件暗黑交互总览门户 `experiments/portal.html`（集成净值、VIF 热力图、回撤解剖、K 线/价值区/热力墙回放）。 | 端到端离线模拟盘多期调仓零容量违规、检查点断电恢复一致，单文件 HTML 零外部请求离线可交互。 |
