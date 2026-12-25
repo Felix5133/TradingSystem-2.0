@@ -9,7 +9,7 @@
   - 横截面 OLS 残差去共线与双估值锚融合（全配方 `VIF < 1.5`）；
   - `20-50`、`50-100`、`100-200`、`200-500` 亿异构配方 + 10 交易日双周频快变量层；
   - 持仓状态感知的**仅新开仓隔夜跳空过滤**（`entry_gap`）、未复权整手 `1% ADV` 容量排队执行与 **FIFO 差别化股息红利税（20%/10%/0%）真实损耗审计**；
-  - 60 日滚动 OLS 动态 Beta 单/双指数（中证 500 `IC` + 中证 1000 `IM`）对冲、风格断裂实质降敞口、下行非对称风控叠层、**200万–4000万 200 元/点离散整手期指 vs 宽基 ETF 融券对冲现实审计**及百万至亿元级容量压力测试。
+  - 60 日滚动 OLS 动态 Beta 单/双指数（中证 500 `IC` + 中证 1000 `IM`）对冲、风格断裂实质降敞口、下行非对称风控叠层、**200万–4000万 200 元/点离散整手期指 vs 宽基 ETF 融券对冲现实审计**、**正交现金派息意愿因子（`f_div_payout_ortho`）税后消融**及百万至亿元级容量压力测试。
 - **`ts2.intraday`（赛道 B：多品种价格行为、微观订单流与套利消融台）**：
   - Al Brooks 5 周期分类与 `>= 3 ATR` 空间门控、零前视冻结价值区（Frozen VP）、三层 CVD 背离与同源订单流单票聚合器；
   - 被动挂单 Maker（2.0 bps）与主动吃单 Taker（7.5 bps）费率区分、`RR1 ∈ [1.0, 1.5]` 仅调止损、TP1 平半仓锁原位止损博 TP2；
@@ -17,7 +17,7 @@
 - **`ts2.risk` & `ts2.audit` & `ts2.desk`（跨赛道风控网关、独立审计与本地模拟盘）**：
   - 周末复利无损跨资产对齐、5% 对角收缩协方差 6 种资金配置器（`hrp` / `inverse_vol` / `risk_parity` / `equal` / `mean_variance` / `kelly`）与 `RiskGuard` 硬风控网关；
   - Newey-West HAC、任意相关 Benjamini-Yekutieli FDR、PSR/DSR、CSCV PBO 过拟合概率与独立 `verify --replica` / `doctor` 全局防篡改自检；
-  - 本地离线整手模拟盘（含 `IC`/`IM` 期指整手空头时点因果核算与 **`paper-mark` 股票+期指日常联合盯市估值**）、零外链**净值+水下回撤双 SVG** 暗色 HTML 研究门户及 GitHub Actions 离线契约 CI。
+  - 本地离线整手模拟盘（含 `IC`/`IM` 期指整手空头时点因果核算、`paper-mark` 股票+期指日常联合盯市估值与 **`briefing` 双赛道一键时点因果简报工作台**）、零外链**净值+水下回撤双 SVG** 暗色 HTML 研究门户及 GitHub Actions 离线契约 CI。
 
 ## 快速开始
 
@@ -32,6 +32,7 @@ python -m ts2.cli doctor
 python -m ts2.cli equities-study
 python -m ts2.cli capacity-stress
 python -m ts2.cli hedge-reality
+python -m ts2.cli dividend-ablate
 
 # 赛道 B：16 个月 4H/1D 微观结构消融 + 4H 趋势门控 + 二维参数高原与多币自适应核心
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
@@ -41,6 +42,7 @@ python -m ts2.cli intraday-robustness
 python -m ts2.cli paper-init paper_desk/dual_2000w --preset ts2_all4_dual_hedged_ic_im --capital 20000000
 python -m ts2.cli paper-plan paper_desk/dual_2000w --date 2026-08-31 --apply-fills
 python -m ts2.cli paper-mark paper_desk/dual_2000w --date 2026-09-30
+python -m ts2.cli briefing --date 2026-09-30
 
 # 跨资产组合风控网关与离线研究总门户
 python -m ts2.cli portfolio-gate --equities-exp experiments/<EQ_UUID> --intraday-exp experiments/<IN_UUID>

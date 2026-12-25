@@ -1,0 +1,246 @@
+"""Unified offline cross-track point-in-time research & risk briefing workstation (`ts2.cli briefing`)."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+from math import sqrt
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from ..config import DEPLOYABLE, HOLDOUT_PROMOTED, DataPaths
+from ..data.ashare import verify_experiment_file
+from ..data.store import CausalStore
+from .paper import compute_paper_mark_snapshot, load_paper_book, preview_intraday_signal
+from .portal import discover_audited_runs
+
+
+def build_briefing_markdown(report: dict[str, object]) -> str:
+    """Render a zero-external-link structured Markdown cross-track causal briefing."""
+    lines = [
+        f"# TS2 双赛道时点因果联合研究与风控简报（A 股截至 `{report['ashare_as_of_date']}`）",
+        "",
+        f"> 生成时间：`{report['generated_utc']}` ｜ 运行模式：`OFFLINE_RESEARCH_AND_PAPER_ONLY`（`deployable={report['deployable']}`，`holdout_promoted={report['holdout_promoted']}`）",
+        "",
+        "## 1. 赛道 A（A 股指数状态、大小盘风格价差与模拟盘盯市）",
+        "",
+        "| 指数 / 宽基对标 | 收盘点位 | 60日均线 | 趋势状态 | 20日年化波动 | 60日涨跌幅 |",
+        "| --- | ---: | ---: | :---: | ---: | ---: |",
+    ]
+    eq_sec: dict[str, object] = report["track_a_equities"]  # type: ignore[assignment]
+    for row in eq_sec["indices"]:  # type: ignore[union-attr]
+        lines.append(
+            f"| `{row['code']}` ({row['name']}) | {row['close']:.2f} | {row['ma60']:.2f} | `{row['trend_regime']}` | "
+            f"{row['vol20_ann'] * 100:.2f}% | {row['ret60'] * 100:+.2f}% |"
+        )
+    spread = float(eq_sec["csi1000_minus_csi300_60d"])  # type: ignore[arg-type]
+    lines.extend(
+        [
+            "",
+            f"- **大小盘 60 日相对强弱（中证1000 - 沪深300）**：`{spread * 100:+.2f}%`（`{eq_sec['style_regime_note']}`）",
+        ]
+    )
+
+    p_snap = eq_sec.get("paper_book_snapshot")
+    if isinstance(p_snap, dict):
+        lines.append(
+            f"- **关联本地模拟盘（`{p_snap['preset']}`，盯市日 `{p_snap['mark_date']}`）**：总权益 **`{p_snap['total_equity']:,.2f}` 元** "
+            f"（累计 `{p_snap['cum_return'] * 100:+.2f}%`，水下回撤 `{p_snap['drawdown'] * 100:.2f}%`，"
+            f"股票 `{p_snap['stock_positions']}` 只，期指空头名义 `{p_snap['futures_short_notional']:,.0f}` 元，"
+            f"15% 保证金占用率 `{p_snap['margin_utilization'] * 100:.1f}%`）"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## 2. 赛道 B（加密 4H/1D 价格行为、冻结价值区、单票订单流与 8H 费率套利）",
+            "",
+            "| 品种 | 最新收盘 | Al Brooks 周期 | 冻结价值区 `[VAL, POC, VAH]` | 单票订单流 `flow_vote` | CVD 背离 | 4H 唐奇安20 `[Low, High]` | 8H 费率快/慢年化 | 套利状态 |",
+            "| --- | ---: | :---: | :---: | ---: | :---: | :---: | ---: | :---: |",
+        ]
+    )
+    for crow in report["track_b_crypto"]:  # type: ignore[union-attr]
+        lines.append(
+            f"| `{crow['symbol']}` | {crow['close']:.2f} | {crow['pa_cycle']} | "
+            f"`[{crow['frozen_val']}, {crow['poc']}, {crow['frozen_vah']}]` ({crow['va_location']}) | "
+            f"`{crow['flow_vote']:+.3f}` ({crow['flow_dir']}) | `{crow['cvd_divergence'] or 'none'}` | "
+            f"`[{crow['donchian20_low']:.1f}, {crow['donchian20_high']:.1f}]` | "
+            f"`{crow['funding_fast9_ann'] * 100:+.2f}%` / `{crow['funding_slow21_ann'] * 100:+.2f}%` | `{crow['carry_state']}` |"
+        )
+
+    gate_sec = report.get("cross_asset_risk_gate")
+    if isinstance(gate_sec, dict):
+        lines.extend(
+            [
+                "",
+                f"## 3. 跨赛道风控网关因果配置权重（实验 `{gate_sec['experiment_id']}`，截至 `{gate_sec['as_of_date']}`）",
+                "",
+                f"- **HRP（层次风险平价）总投入仓位**：`{gate_sec['hrp_invested'] * 100:.1f}%`（现金保护留存 `{(1.0 - gate_sec['hrp_invested']) * 100:.1f}%`）",
+            ]
+        )
+        for s_name, w_val in gate_sec["hrp_top_weights"]:
+            lines.append(f"  - `{s_name}`：`{w_val * 100:.2f}%`")
+
+    lines.append("")
+    return "\n".join(lines)
+
+
+def generate_cross_track_briefing(
+    *,
+    as_of_equity_date: str | None = None,
+    crypto_symbols: tuple[str, ...] = ("BTCUSDT", "ETHUSDT"),
+    paper_book_dir: Path | None = None,
+    gate_exp_dir: Path | None = None,
+    output_dir: Path | None = None,
+    paths: DataPaths | None = None,
+) -> tuple[Path, Path, dict[str, object]]:
+    """Generate a strictly causal offline cross-track Markdown & JSON briefing from read-only archives."""
+    if DEPLOYABLE is not False or HOLDOUT_PROMOTED is not False:
+        raise ValueError("offline safety invariants violated")
+
+    store = CausalStore(paths)
+    ds = store.load_ashare()
+    target_eq_dt = pd.Timestamp(as_of_equity_date) if as_of_equity_date else ds.calendar[-1]
+    if target_eq_dt not in ds.calendar:
+        raise ValueError(f"equity briefing date {target_eq_dt.date()} not in archived trading calendar")
+
+    # 1) Track A index & style radar
+    idx_names = {"000300": "沪深300", "000905": "中证500(IC)", "000852": "中证1000(IM)"}
+    idx_rows = []
+    ret60_map: dict[str, float] = {}
+    for code, name in idx_names.items():
+        ser = ds.indices[code]["close"].loc[:target_eq_dt]
+        cur_px = float(ser.iloc[-1])
+        ma60 = float(ser.tail(60).mean())
+        rets = ser.pct_change(fill_method=None).dropna()
+        vol20 = float(rets.tail(20).std(ddof=1) * sqrt(252.0)) if len(rets) >= 20 else 0.0
+        r60 = float(cur_px / float(ser.iloc[-61]) - 1.0) if len(ser) >= 61 else 0.0
+        ret60_map[code] = r60
+        idx_rows.append(
+            dict(
+                code=code,
+                name=name,
+                close=round(cur_px, 2),
+                ma60=round(ma60, 2),
+                trend_regime="ABOVE_MA60_BULL" if cur_px >= ma60 else "BELOW_MA60_DEFENSIVE",
+                vol20_ann=round(vol20, 4),
+                ret60=round(r60, 4),
+            )
+        )
+
+    spread_60 = ret60_map["000852"] - ret60_map["000300"]
+    if abs(spread_60) >= 0.08:
+        style_note = "大小盘 60 日剪刀差显著 (>8%)，建议严守市值匹配双指数 IC+IM 对冲与断裂降敞口门控"
+    else:
+        style_note = "大小盘 60 日走势相对均衡，基差脱钩风险温和"
+
+    # Optional paper book snapshot
+    eff_book_dir = paper_book_dir
+    if eff_book_dir is None and store.paths.paper_root.exists():
+        candidates = sorted(
+            store.paths.paper_root.glob("*/paper_book.json"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if candidates:
+            eff_book_dir = candidates[0].parent
+
+    paper_snap = None
+    if eff_book_dir is not None and (eff_book_dir / "paper_book.json").exists():
+        bdoc = load_paper_book(eff_book_dir)
+        last_sig = bdoc.get("last_signal_date")
+        if not last_sig or target_eq_dt >= pd.Timestamp(str(last_sig)):
+            day_p = ds.panel.loc[target_eq_dt]
+            s_closes = day_p[day_p["tradable"].astype(bool)]["close"].astype(float).to_dict()
+            i_closes = {c: float(idf["close"].loc[:target_eq_dt].iloc[-1]) for c, idf in ds.indices.items()}
+            paper_snap = compute_paper_mark_snapshot(bdoc, s_closes, i_closes, target_eq_dt)
+
+    # 2) Track B crypto 4H PA + Microstructure + Trend + 8H Funding Carry radar
+    crypto_rows = []
+    for sym in crypto_symbols:
+        bars_4h = store.load_bars(sym, "4h", months=None)
+        card = preview_intraday_signal(sym, "4h", months=None, paths=store.paths)
+        last_bar = bars_4h.iloc[-1]
+        c_px = float(last_bar["close"])
+        d20_hi = float(bars_4h["high"].iloc[-21:-1].max())
+        d20_lo = float(bars_4h["low"].iloc[-21:-1].min())
+
+        f_ser = bars_4h["funding"].dropna() if "funding" in bars_4h else pd.Series(dtype=float)
+        f_fast9 = float(f_ser.tail(9).mean()) * 3.0 * 365.0 if len(f_ser) >= 9 else 0.0
+        f_slow21 = float(f_ser.tail(21).mean()) * 3.0 * 365.0 if len(f_ser) >= 21 else 0.0
+        carry_state = (
+            "ACTIVE_CARRY_ENTRY"
+            if (f_fast9 >= 0.098 and f_slow21 >= 0.065)
+            else ("FLAT_DEFENSIVE" if (f_fast9 <= 0.022 or f_slow21 <= 0.033) else "HOLD_EXISTING_OR_WAIT")
+        )
+        vp = card["volume_profile"]  # type: ignore[assignment]
+        ov = card["orderflow_single_vote"]  # type: ignore[assignment]
+        pa = card["price_action"]  # type: ignore[assignment]
+        crypto_rows.append(
+            dict(
+                symbol=sym,
+                as_of_close_time=int(card["as_of_close_time"]),  # type: ignore[arg-type]
+                close=round(c_px, 2),
+                atr_4h=round(float(last_bar["atr"]), 2),
+                pa_cycle=str(pa.get("cycle", "unknown")),  # type: ignore[union-attr]
+                frozen_val=vp.get("frozen_val"),  # type: ignore[union-attr]
+                poc=vp.get("poc"),  # type: ignore[union-attr]
+                frozen_vah=vp.get("frozen_vah"),  # type: ignore[union-attr]
+                va_location=str(vp.get("location", "unknown")),  # type: ignore[union-attr]
+                flow_vote=round(float(ov.get("flow_vote") or 0.0), 4),  # type: ignore[union-attr]
+                flow_dir=str(ov.get("direction", "neutral")),  # type: ignore[union-attr]
+                cvd_divergence=card.get("cvd_divergence"),
+                donchian20_low=round(d20_lo, 2),
+                donchian20_high=round(d20_hi, 2),
+                chandelier_stop_dist=round(3.2 * float(last_bar["atr"]), 2),
+                funding_fast9_ann=round(f_fast9, 4),
+                funding_slow21_ann=round(f_slow21, 4),
+                carry_state=carry_state,
+            )
+        )
+
+    # 3) Latest audited Cross-Asset Risk Gate weights
+    eff_gate = gate_exp_dir
+    if eff_gate is None:
+        for r in discover_audited_runs(store.paths.experiments_root):
+            if r["track"] == "portfolio_risk_gate_2_0":
+                eff_gate = Path(str(r["path"]))
+                break
+
+    gate_doc = None
+    if eff_gate is not None and (eff_gate / "weights_hrp.csv").exists():
+        w_hrp = pd.read_csv(verify_experiment_file(eff_gate, "weights_hrp.csv"), index_col=0)
+        last_dt = str(w_hrp.index[-1])[:10]
+        last_w = w_hrp.iloc[-1].sort_values(ascending=False)
+        top_w = [(str(k), round(float(v), 4)) for k, v in last_w.items() if float(v) >= 0.01]
+        gate_doc = dict(
+            experiment_id=eff_gate.name,
+            as_of_date=last_dt,
+            hrp_invested=round(float(last_w.sum()), 4),
+            hrp_top_weights=top_w,
+        )
+
+    report: dict[str, object] = dict(
+        generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        deployable=DEPLOYABLE,
+        holdout_promoted=HOLDOUT_PROMOTED,
+        ashare_as_of_date=str(target_eq_dt.date()),
+        track_a_equities=dict(
+            indices=idx_rows,
+            csi1000_minus_csi300_60d=round(spread_60, 4),
+            style_regime_note=style_note,
+            paper_book_snapshot=paper_snap,
+        ),
+        track_b_crypto=crypto_rows,
+        cross_asset_risk_gate=gate_doc,
+    )
+
+    out_root = output_dir or (store.paths.paper_root / "briefings")
+    out_root.mkdir(parents=True, exist_ok=True)
+    tag = target_eq_dt.strftime("%Y%m%d")
+    json_p = out_root / f"briefing_{tag}.json"
+    md_p = out_root / f"briefing_{tag}.md"
+    json_p.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf8")
+    md_p.write_text(build_briefing_markdown(report), encoding="utf8")
+    return json_p, md_p, report

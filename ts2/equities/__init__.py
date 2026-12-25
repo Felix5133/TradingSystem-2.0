@@ -1,6 +1,11 @@
 """Track A: A-share orthogonal multi-factor 2.0, position-aware entry-gap portfolio, and dynamic hedge."""
 
 from .capacity import run_capacity_stress_study
+from .dividend_alpha import (
+    attach_orthogonal_dividend_scores,
+    compute_pit_ttm_dividend_yield,
+    run_dividend_factor_ablation_study,
+)
 from .execution import audit_holdings, calculate_fees, replay, round_lot
 from .factors import TS2_RECIPES, build_ts2_equity_panel, compute_ivol_vectorized
 from .hedge import (
@@ -45,8 +50,11 @@ __all__ = [
     "replay_index_hedged",
     "round_lot",
     "run_capacity_stress_study",
+    "run_dividend_factor_ablation_study",
     "run_equities_study",
     "run_hedging_reality_study",
+    "attach_orthogonal_dividend_scores",
     "audit_fifo_dividend_withholding_tax",
+    "compute_pit_ttm_dividend_yield",
     "dividend_tax_rate_for_holding_days",
 ]

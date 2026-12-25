@@ -22,6 +22,7 @@ from .data.ashare import (
     sha256_file,
     verify_experiment_file,
 )
+from .desk.briefing import generate_cross_track_briefing
 from .desk.paper import (
     TS2_PAPER_PRESETS,
     init_paper_book,
@@ -32,6 +33,7 @@ from .desk.paper import (
 )
 from .desk.portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
 from .equities.capacity import DEFAULT_SLEEVE_CAPITALS, run_capacity_stress_study
+from .equities.dividend_alpha import run_dividend_factor_ablation_study
 from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_reality_study
 from .equities.study import run_equities_study
 from .intraday.ablation import run_intraday_ablation
@@ -272,6 +274,8 @@ def main(argv: list[str] | None = None) -> int:
     p_hr = sub.add_parser("hedge-reality", help="Run A-share FIFO dividend tax & discrete 200-CNY/pt IC/IM vs ETF hedging study")
     p_hr.add_argument("--capitals", nargs="*", type=float, default=None, help="Account capitals in CNY")
 
+    sub.add_parser("dividend-ablate", help="Run A-share PIT TTM dividend yield & OLS-orthogonalized payout ablation study")
+
     p_in = sub.add_parser("intraday-ablate", help="Run Track B intraday Price Action & Microstructure ablation")
     p_in.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_in.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
@@ -314,6 +318,11 @@ def main(argv: list[str] | None = None) -> int:
     p_ip.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
     p_ip.add_argument("--months", nargs="*", default=None)
 
+    p_bf = sub.add_parser("briefing", help="Generate unified cross-track causal Markdown & JSON research/risk briefing")
+    p_bf.add_argument("--date", default=None, help="A-share trading date (YYYY-MM-DD)")
+    p_bf.add_argument("--book-dir", type=Path, default=None)
+    p_bf.add_argument("--gate-exp", type=Path, default=None)
+
     args = parser.parse_args(argv)
     if args.cmd == "equities-study":
         out = run_equities_study(include_biweekly_mid=not args.no_biweekly)
@@ -329,6 +338,11 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "hedge-reality":
         caps = tuple(args.capitals) if args.capitals else DEFAULT_HEDGE_CAPITALS
         out = run_hedging_reality_study(capitals=caps)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "dividend-ablate":
+        out = run_dividend_factor_ablation_study()
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
@@ -379,6 +393,13 @@ def main(argv: list[str] | None = None) -> int:
         m_tup = tuple(args.months) if args.months else None
         card = preview_intraday_signal(args.symbol, args.interval, months=m_tup)
         print(json.dumps(card, indent=2, ensure_ascii=False))
+    elif args.cmd == "briefing":
+        jp, mp, rep = generate_cross_track_briefing(
+            as_of_equity_date=args.date,
+            paper_book_dir=args.book_dir,
+            gate_exp_dir=args.gate_exp,
+        )
+        print(json.dumps({"json": str(jp), "markdown": str(mp), "ashare_as_of_date": rep["ashare_as_of_date"]}, indent=2, ensure_ascii=False))
     return 0
 
 
