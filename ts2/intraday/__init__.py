@@ -5,6 +5,7 @@ from .aggregator import aggregate_orderflow_vote, extract_card_features, macro_s
 from .carry import simulate_funding_carry
 from .deciders import AblationConfig, BarDecision, RulePADecider
 from .engine import enforce_rr1_bounds, simulate_intraday_bars
+from .mtf_exec import run_mtf_execution_study, simulate_4h_signal_1h_micro_exec
 from .robustness import blend_cross_symbol_vol_adaptive, run_intraday_robustness_study
 from .trend import simulate_4h_trend_micro
 from .microstructure import (
@@ -39,6 +40,8 @@ __all__ = [
     "blend_cross_symbol_vol_adaptive",
     "run_intraday_ablation",
     "run_intraday_robustness_study",
+    "run_mtf_execution_study",
+    "simulate_4h_signal_1h_micro_exec",
     "simulate_4h_trend_micro",
     "simulate_funding_carry",
     "simulate_intraday_bars",

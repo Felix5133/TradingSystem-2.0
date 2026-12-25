@@ -33,15 +33,18 @@ python -m ts2.cli equities-study
 python -m ts2.cli capacity-stress
 python -m ts2.cli hedge-reality
 python -m ts2.cli dividend-ablate
+python -m ts2.cli neutral-enhance
 
-# 赛道 B：16 个月 4H/1D 微观结构消融 + 4H 趋势门控 + 二维参数高原与多币自适应核心
+# 赛道 B：16 个月 4H/1D 微观结构消融 + 二维参数高原与多币核心 + 跨周期 4H+1H 微观回踩 Maker 混合执行
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
+python -m ts2.cli intraday-mtf-exec
 
-# 本地离线模拟盘：整手调仓清单 + 股票与整手 IC/IM 期指空头联合盯市
+# 本地离线模拟盘：单点整手调仓 + 联合盯市 + 多期连续逐日滚动对账回放 + 双赛道联合简报
 python -m ts2.cli paper-init paper_desk/dual_2000w --preset ts2_all4_dual_hedged_ic_im --capital 20000000
 python -m ts2.cli paper-plan paper_desk/dual_2000w --date 2026-08-31 --apply-fills
 python -m ts2.cli paper-mark paper_desk/dual_2000w --date 2026-09-30
+python -m ts2.cli paper-roll paper_desk/ts2_2026_walkforward_2000w --start 2026-01-01 --end 2026-09-30 --capital 20000000
 python -m ts2.cli briefing --date 2026-09-30
 
 # 跨资产组合风控网关与离线研究总门户

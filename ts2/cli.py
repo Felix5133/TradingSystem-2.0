@@ -32,11 +32,14 @@ from .desk.paper import (
     run_paper_plan,
 )
 from .desk.portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
+from .desk.walkforward import roll_paper_book_walkforward
 from .equities.capacity import DEFAULT_SLEEVE_CAPITALS, run_capacity_stress_study
 from .equities.dividend_alpha import run_dividend_factor_ablation_study
 from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_reality_study
+from .equities.neutral_allocator import run_neutral_enhancement_study
 from .equities.study import run_equities_study
 from .intraday.ablation import run_intraday_ablation
+from .intraday.mtf_exec import run_mtf_execution_study
 from .intraday.robustness import run_intraday_robustness_study
 from .risk.allocator import ALLOCATION_METHODS
 from .risk.guard import replay_guarded_portfolio
@@ -276,6 +279,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("dividend-ablate", help="Run A-share PIT TTM dividend yield & OLS-orthogonalized payout ablation study")
 
+    p_ne = sub.add_parser("neutral-enhance", help="Run after-tax discrete IC/IM dynamic band residual-downvol & RF cash study")
+    p_ne.add_argument("--capital", type=float, default=20_000_000.0)
+
     p_in = sub.add_parser("intraday-ablate", help="Run Track B intraday Price Action & Microstructure ablation")
     p_in.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_in.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
@@ -286,6 +292,10 @@ def main(argv: list[str] | None = None) -> int:
     p_ir = sub.add_parser("intraday-robustness", help="Run 16m 4H parameter-plateau grid, regime breakdown & multi-crypto core")
     p_ir.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_ir.add_argument("--months", nargs="*", default=None)
+
+    p_mtf = sub.add_parser("intraday-mtf-exec", help="Run 16m 4H-Signal + 1H-Micro pullback Maker / Hybrid execution study")
+    p_mtf.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
+    p_mtf.add_argument("--months", nargs="*", default=None)
 
     p_gt = sub.add_parser("portfolio-gate", help="Run Cross-Track Shrunk-Covariance & RiskGuard study")
     p_gt.add_argument("--equities-exp", type=Path, required=True)
@@ -312,6 +322,14 @@ def main(argv: list[str] | None = None) -> int:
     p_pm = sub.add_parser("paper-mark", help="Mark offline paper book (stocks + IC/IM futures shorts) to archived close")
     p_pm.add_argument("book_dir", type=Path)
     p_pm.add_argument("--date", default=None)
+
+    p_pr = sub.add_parser("paper-roll", help="Run multi-period continuous offline paper rebalance & daily mark-to-market walkforward")
+    p_pr.add_argument("book_dir", type=Path)
+    p_pr.add_argument("--start", default="2026-01-01")
+    p_pr.add_argument("--end", default="2026-09-30")
+    p_pr.add_argument("--preset", default="ts2_all4_dual_hedged_ic_im", choices=sorted(TS2_PAPER_PRESETS))
+    p_pr.add_argument("--capital", type=float, default=20_000_000.0)
+    p_pr.add_argument("--no-overwrite", action="store_true")
 
     p_ip = sub.add_parser("intraday-preview", help="Preview causal intraday PA + Microstructure diagnostic card")
     p_ip.add_argument("--symbol", default="BTCUSDT")
@@ -346,6 +364,11 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "neutral-enhance":
+        out = run_neutral_enhancement_study(capital=args.capital)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "intraday-ablate":
         high_tf = INTRADAY_TF_PAIR[args.interval]
         months = tuple(args.months) if args.months else None
@@ -363,6 +386,12 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "intraday-robustness":
         months = tuple(args.months) if args.months else None
         out = run_intraday_robustness_study(symbols=tuple(args.symbols), months=months)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "intraday-mtf-exec":
+        months = tuple(args.months) if args.months else None
+        out = run_mtf_execution_study(symbols=tuple(args.symbols), months=months)
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
@@ -389,6 +418,16 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "paper-mark":
         nav_p, md_p, snap = mark_paper_book(args.book_dir, mark_date_str=args.date)
         print(json.dumps({"nav_csv": str(nav_p), "markdown": str(md_p), "snapshot": snap}, indent=2, ensure_ascii=False))
+    elif args.cmd == "paper-roll":
+        nav_p, md_p, summ = roll_paper_book_walkforward(
+            args.book_dir,
+            start_date=args.start,
+            end_date=args.end,
+            preset=args.preset,
+            capital=args.capital,
+            overwrite=not args.no_overwrite,
+        )
+        print(json.dumps({"nav_csv": str(nav_p), "markdown": str(md_p), "summary": summ}, indent=2, ensure_ascii=False))
     elif args.cmd == "intraday-preview":
         m_tup = tuple(args.months) if args.months else None
         card = preview_intraday_signal(args.symbol, args.interval, months=m_tup)

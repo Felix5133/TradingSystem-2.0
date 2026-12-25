@@ -13,6 +13,7 @@ from .paper import (
     run_paper_plan,
 )
 from .portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
+from .walkforward import roll_paper_book_walkforward, simulate_paper_walkforward_frames
 
 __all__ = [
     "TS2_PAPER_PRESETS",
@@ -28,5 +29,7 @@ __all__ = [
     "mark_paper_book",
     "plan_rebalance_from_sample",
     "preview_intraday_signal",
+    "roll_paper_book_walkforward",
     "run_paper_plan",
+    "simulate_paper_walkforward_frames",
 ]
