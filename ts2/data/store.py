@@ -10,6 +10,8 @@ from .ashare import (
     bucket_market_cap,
     build_trailing_quarterly,
     load_annual_financials,
+    load_broad_etfs,
+    load_cash_dividends,
     load_ch3_factors,
     load_complete_ohlcv,
     load_daily_panel,
@@ -65,6 +67,8 @@ class CausalStore:
         self.paths = paths or DataPaths()
         self._ashare_cache: AShareDataset | None = None
         self._complete_ohlcv_cache: dict[str, pd.DataFrame] | None = None
+        self._etf_cache: dict[str, pd.DataFrame] | None = None
+        self._dividend_cache: pd.DataFrame | None = None
         self._bar_cache: dict[tuple[str, str, tuple[str, ...] | None], pd.DataFrame] = {}
 
     def load_ashare(self) -> AShareDataset:
@@ -95,6 +99,18 @@ class CausalStore:
     def load_ashare_complete_ohlcv(self, valid_codes: list[str] | set[str]) -> dict[str, pd.DataFrame]:
         """Load unadjusted high/low/open/close/volume/amount matrices for OHLCV microstructure factors."""
         return load_complete_ohlcv(self.paths, valid_codes)
+
+    def load_etfs(self) -> dict[str, pd.DataFrame]:
+        """Load SHA256-verified CSI300 (510300), CSI500 (510500), and CSI1000 (512100) ETF daily histories."""
+        if self._etf_cache is None:
+            self._etf_cache = load_broad_etfs(self.paths)
+        return self._etf_cache
+
+    def load_dividends(self) -> pd.DataFrame:
+        """Load double-SHA256-verified A-share historical cash dividend & ex-dividend records."""
+        if self._dividend_cache is None:
+            self._dividend_cache = load_cash_dividends(self.paths)
+        return self._dividend_cache
 
     def load_bars(
         self,

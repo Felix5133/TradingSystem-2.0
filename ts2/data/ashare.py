@@ -464,3 +464,118 @@ def load_ch3_factors(paths: DataPaths) -> pd.DataFrame:
     if list(table.columns) != required or not np.isfinite(table.to_numpy()).all():
         raise ValueError("unexpected CH-3 columns or non-finite values")
     return table
+
+
+def load_broad_etfs(
+    paths: DataPaths,
+    codes: tuple[str, ...] = ("510300", "510500", "512100"),
+) -> dict[str, pd.DataFrame]:
+    """Load and SHA256-verify archived CSI300 (510300), CSI500 (510500), and CSI1000 (512100) ETF daily series.
+
+    Every JSON shard in `paths.etf_dir` is verified against its companion `.meta` SHA256 digest before parsing.
+    Returns a dict mapping ETF code -> DataFrame indexed by `date` with `raw_open`, `raw_close`, `raw_high`,
+    `raw_low`, `hfq_open`, `hfq_close`, `hfq_high`, `hfq_low`, `volume`, and dividend-inclusive `total_return`.
+    """
+    if not paths.etf_dir.exists():
+        raise FileNotFoundError(f"missing ETF archive directory: {paths.etf_dir}")
+
+    result: dict[str, pd.DataFrame] = {}
+    for code in codes:
+        sym_key = f"sh{code}" if code.startswith("5") else f"sz{code}"
+        mode_frames: dict[str, pd.DataFrame] = {}
+        for mode, field_key in (("raw", "day"), ("hfq", "hfqday")):
+            shards = sorted(paths.etf_dir.glob(f"{code}-*-{mode}.json"))
+            if not shards:
+                raise FileNotFoundError(f"missing {mode} ETF shards for {code} in {paths.etf_dir}")
+            rows: list[tuple[str, float, float, float, float, float]] = []
+            for jf in shards:
+                mf = jf.with_suffix(".meta")
+                if not mf.exists():
+                    raise FileNotFoundError(f"missing .meta checksum file for {jf}")
+                meta = json.loads(mf.read_text(encoding="utf8"))
+                raw_bytes = jf.read_bytes()
+                if sha256(raw_bytes).hexdigest() != meta["sha256"]:
+                    raise ValueError(f"ETF shard SHA256 mismatch: {jf}")
+                payload = json.loads(raw_bytes.decode("utf8"))
+                sec_block = payload["data"][sym_key]
+                k_rows = sec_block.get(field_key) or sec_block.get("day") or []
+                for item in k_rows:
+                    rows.append(
+                        (
+                            str(item[0]),
+                            float(item[1]),
+                            float(item[2]),
+                            float(item[3]),
+                            float(item[4]),
+                            float(item[5]),
+                        )
+                    )
+            df_m = pd.DataFrame(
+                rows,
+                columns=["date", f"{mode}_open", f"{mode}_close", f"{mode}_high", f"{mode}_low", f"{mode}_vol"],
+            )
+            df_m["date"] = pd.to_datetime(df_m["date"]).dt.normalize()
+            df_m = df_m.sort_values("date").drop_duplicates("date", keep="last").set_index("date")
+            if (df_m[f"{mode}_low"] <= 0).any() or (df_m[f"{mode}_high"] < df_m[f"{mode}_low"]).any():
+                raise ValueError(f"invalid ETF OHLC bounds in {code} ({mode})")
+            mode_frames[mode] = df_m
+
+        merged = mode_frames["raw"].join(mode_frames["hfq"], how="inner")
+        merged["volume"] = merged["raw_vol"]
+        merged = merged.drop(columns=["raw_vol", "hfq_vol"])
+        merged["total_return"] = merged["hfq_close"].pct_change(fill_method=None).fillna(0.0)
+        if merged.empty or not merged.index.is_monotonic_increasing:
+            raise ValueError(f"empty or unsorted merged ETF table for {code}")
+        result[code] = merged
+    return result
+
+
+def load_cash_dividends(paths: DataPaths) -> pd.DataFrame:
+    """Load double-SHA256-verified (manifest + envelope) A-share cash dividend & ex-dividend records (2018-2026).
+
+    `PRETAX_BONUS_RMB` in EastMoney `RPT_SHAREBONUS_DET` is pre-tax cash dividend per 10 shares (CNY),
+    converted here to `div_per_share = PRETAX_BONUS_RMB / 10.0`.
+    """
+    manifest_path = paths.dividend_dir / "manifest.json"
+    if not manifest_path.exists():
+        raise FileNotFoundError(f"missing dividend manifest: {manifest_path}")
+    manifest = json.loads(manifest_path.read_bytes())
+    files_map: dict[str, str] = manifest["files"]
+    if not files_map:
+        raise ValueError("empty dividend manifest")
+
+    raw_rows: list[dict] = []
+    for fname, expected_sha in sorted(files_map.items()):
+        fpath = paths.dividend_dir / fname
+        if not fpath.exists():
+            raise FileNotFoundError(f"missing dividend page: {fpath}")
+        if sha256_file(fpath) != expected_sha:
+            raise ValueError(f"dividend manifest SHA256 mismatch: {fpath}")
+        page_rows = _read_verified_envelope(fpath)
+        if page_rows:
+            raw_rows.extend(page_rows)
+
+    df = pd.DataFrame(raw_rows)
+    valid_sec = df["SECUCODE"].astype(str).str.fullmatch(r"(?:[03]\d{5}\.SZ|6\d{5}\.SH)")
+    df = df.loc[valid_sec].copy()
+    df["code"] = df["SECUCODE"].str[:6]
+    df["notice_date"] = pd.to_datetime(df["NOTICE_DATE"], errors="coerce").dt.normalize()
+    df["ex_date"] = pd.to_datetime(df["EX_DIVIDEND_DATE"], errors="coerce").dt.normalize()
+    df["report_date"] = pd.to_datetime(df["REPORT_DATE"], errors="coerce").dt.normalize()
+    df["pretax_bonus_per_10"] = pd.to_numeric(df["PRETAX_BONUS_RMB"], errors="coerce").fillna(0.0)
+    df["div_per_share"] = df["pretax_bonus_per_10"] / 10.0
+
+    cash_div = df.loc[df["ex_date"].notna() & (df["div_per_share"] > 0.0)].copy()
+    cash_div["available_date"] = cash_div[["notice_date", "report_date"]].max(axis=1).fillna(cash_div["ex_date"])
+    grouped = (
+        cash_div.groupby(["code", "ex_date"], as_index=False)
+        .agg(
+            div_per_share=("div_per_share", "sum"),
+            notice_date=("notice_date", "max"),
+            report_date=("report_date", "max"),
+            available_date=("available_date", "max"),
+        )
+        .sort_values(["ex_date", "code"])
+        .reset_index(drop=True)
+    )
+    return grouped

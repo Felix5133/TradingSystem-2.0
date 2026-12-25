@@ -13,18 +13,29 @@ from .audit.registry import ExperimentRun, save_json
 from .audit.stats import evaluate_matrix
 from .audit.verify import verify_experiment
 from .config import DEPLOYABLE, HOLDOUT_PROMOTED, DataPaths, INTRADAY_TF_PAIR
-from .data.ashare import load_ch3_factors, load_indices, load_industry, sha256_file, verify_experiment_file
+from .data.ashare import (
+    load_broad_etfs,
+    load_cash_dividends,
+    load_ch3_factors,
+    load_indices,
+    load_industry,
+    sha256_file,
+    verify_experiment_file,
+)
 from .desk.paper import (
     TS2_PAPER_PRESETS,
     init_paper_book,
     load_paper_book,
+    mark_paper_book,
     preview_intraday_signal,
     run_paper_plan,
 )
 from .desk.portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
 from .equities.capacity import DEFAULT_SLEEVE_CAPITALS, run_capacity_stress_study
+from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_reality_study
 from .equities.study import run_equities_study
 from .intraday.ablation import run_intraday_ablation
+from .intraday.robustness import run_intraday_robustness_study
 from .risk.allocator import ALLOCATION_METHODS
 from .risk.guard import replay_guarded_portfolio
 
@@ -91,6 +102,7 @@ def run_portfolio_gate_study(
             sleeve_df = sleeve_df.loc[overlap_idx].copy()
             for strat_name in sorted(in_daily["strategy"].unique()):
                 for suffix, tag in [
+                    ("/vol_adaptive_core/cost_1x", "vol_adaptive_core"),
                     ("/funding_carry_8h/cost_1x", "carry_8h"),
                     ("/combo_trend_carry/cost_1x", "trend_carry_combo"),
                     ("/trend_4h_micro/cost_1x", "trend_micro"),
@@ -200,6 +212,8 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
     ext_2026 = paths.extension_dir / "2026.parquet"
     if sha256_file(ext_2026) != ext_manifest["files"]["2026.parquet"]:
         raise ValueError("2026.parquet SHA256 mismatch")
+    etf_map = load_broad_etfs(paths)
+    div_df = load_cash_dividends(paths)
 
     # 2) Verify all Binance Vision raw zip `.CHECKSUM` pairs
     binance_zips = sorted(paths.crypto_raw_root.glob("*.zip"))
@@ -234,6 +248,8 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
         "deployable": DEPLOYABLE,
         "holdout_promoted": HOLDOUT_PROMOTED,
         "ashare_indices_verified": len(idx_map),
+        "broad_etfs_verified": len(etf_map),
+        "cash_dividend_events_verified": len(div_df),
         "ch3_months_verified": len(ch3_df),
         "industry_rows_verified": len(ind_df),
         "binance_raw_zips_verified": len(binance_zips),
@@ -253,12 +269,19 @@ def main(argv: list[str] | None = None) -> int:
     p_cp = sub.add_parser("capacity-stress", help="Run A-share multi-scale capital capacity & 1% ADV queuing stress study")
     p_cp.add_argument("--capitals", nargs="*", type=float, default=None, help="Per-sleeve capitals in CNY")
 
+    p_hr = sub.add_parser("hedge-reality", help="Run A-share FIFO dividend tax & discrete 200-CNY/pt IC/IM vs ETF hedging study")
+    p_hr.add_argument("--capitals", nargs="*", type=float, default=None, help="Account capitals in CNY")
+
     p_in = sub.add_parser("intraday-ablate", help="Run Track B intraday Price Action & Microstructure ablation")
     p_in.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_in.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
     p_in.add_argument("--months", nargs="*", default=None)
     p_in.add_argument("--include-carry", action="store_true", help="Include 8h delta-neutral funding carry & combo sleeves")
     p_in.add_argument("--include-trend", action="store_true", help="Include uncapped 4H trend + Chandelier stop & micro gate")
+
+    p_ir = sub.add_parser("intraday-robustness", help="Run 16m 4H parameter-plateau grid, regime breakdown & multi-crypto core")
+    p_ir.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
+    p_ir.add_argument("--months", nargs="*", default=None)
 
     p_gt = sub.add_parser("portfolio-gate", help="Run Cross-Track Shrunk-Covariance & RiskGuard study")
     p_gt.add_argument("--equities-exp", type=Path, required=True)
@@ -282,6 +305,10 @@ def main(argv: list[str] | None = None) -> int:
     p_pp.add_argument("--date", default=None)
     p_pp.add_argument("--apply-fills", action="store_true")
 
+    p_pm = sub.add_parser("paper-mark", help="Mark offline paper book (stocks + IC/IM futures shorts) to archived close")
+    p_pm.add_argument("book_dir", type=Path)
+    p_pm.add_argument("--date", default=None)
+
     p_ip = sub.add_parser("intraday-preview", help="Preview causal intraday PA + Microstructure diagnostic card")
     p_ip.add_argument("--symbol", default="BTCUSDT")
     p_ip.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
@@ -299,6 +326,12 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "hedge-reality":
+        caps = tuple(args.capitals) if args.capitals else DEFAULT_HEDGE_CAPITALS
+        out = run_hedging_reality_study(capitals=caps)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "intraday-ablate":
         high_tf = INTRADAY_TF_PAIR[args.interval]
         months = tuple(args.months) if args.months else None
@@ -310,6 +343,12 @@ def main(argv: list[str] | None = None) -> int:
             include_funding_carry=args.include_carry,
             include_trend_4h=args.include_trend,
         )
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "intraday-robustness":
+        months = tuple(args.months) if args.months else None
+        out = run_intraday_robustness_study(symbols=tuple(args.symbols), months=months)
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
@@ -333,6 +372,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "paper-plan":
         csv_p, md_p, summ = run_paper_plan(args.book_dir, signal_date_str=args.date, apply_fills=args.apply_fills)
         print(json.dumps({"csv": str(csv_p), "markdown": str(md_p), "summary": summ}, indent=2, ensure_ascii=False))
+    elif args.cmd == "paper-mark":
+        nav_p, md_p, snap = mark_paper_book(args.book_dir, mark_date_str=args.date)
+        print(json.dumps({"nav_csv": str(nav_p), "markdown": str(md_p), "snapshot": snap}, indent=2, ensure_ascii=False))
     elif args.cmd == "intraday-preview":
         m_tup = tuple(args.months) if args.months else None
         card = preview_intraday_signal(args.symbol, args.interval, months=m_tup)

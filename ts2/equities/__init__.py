@@ -10,6 +10,14 @@ from .hedge import (
     replay_dual_index_hedged,
     replay_index_hedged,
 )
+from .hedging_reality import (
+    audit_fifo_dividend_withholding_tax,
+    dividend_tax_rate_for_holding_days,
+    replay_discrete_futures_hedged,
+    replay_dual_discrete_futures_hedged,
+    replay_etf_short_hedged,
+    run_hedging_reality_study,
+)
 from .ortho import cross_sectional_orthogonalize, group_pct_rank, orthogonalize_and_rank
 from .portfolio import allocate_industry_seats, build_targets, compute_entry_gap_flags
 from .study import run_equities_study
@@ -30,9 +38,15 @@ __all__ = [
     "group_pct_rank",
     "orthogonalize_and_rank",
     "replay",
+    "replay_discrete_futures_hedged",
+    "replay_dual_discrete_futures_hedged",
     "replay_dual_index_hedged",
+    "replay_etf_short_hedged",
     "replay_index_hedged",
     "round_lot",
     "run_capacity_stress_study",
     "run_equities_study",
+    "run_hedging_reality_study",
+    "audit_fifo_dividend_withholding_tax",
+    "dividend_tax_rate_for_holding_days",
 ]

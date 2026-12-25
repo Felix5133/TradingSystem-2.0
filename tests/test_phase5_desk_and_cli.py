@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 import numpy as np
 import pandas as pd
+import pytest
 
 from ts2.cli import main as cli_main
 from ts2.config import DataPaths
@@ -63,6 +64,10 @@ def test_offline_paper_book_lot_rebalance_and_stateful_inheritance(tmp_path: Pat
     assert len(final_book["positions"]) >= 50
 
 
+@pytest.mark.skipif(
+    not DataPaths().crypto_raw_root.exists(),
+    reason="requires local read-only upstream crypto archive",
+)
 def test_intraday_signal_preview_and_cli_portal(tmp_path: Path) -> None:
     card = preview_intraday_signal("BTCUSDT", "15m", months=("2025-01",))
     assert card["symbol"] == "BTCUSDT"
@@ -83,6 +88,10 @@ def test_intraday_signal_preview_and_cli_portal(tmp_path: Path) -> None:
     assert rc_4h == 0
 
 
+@pytest.mark.skipif(
+    not DataPaths().ashare_root.exists() or not DataPaths().crypto_raw_root.exists(),
+    reason="requires local read-only upstream archives",
+)
 def test_cli_paper_plan_real_single_date_rebalance(tmp_path: Path) -> None:
     from ts2.cli import run_system_doctor
     from ts2.desk.paper import run_paper_plan

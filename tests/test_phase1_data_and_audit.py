@@ -95,6 +95,10 @@ def test_intraday_causal_view_blocks_forming_higher_tf_and_future_tampering() ->
     pd.testing.assert_frame_equal(view1.high_bars, view2.high_bars)
 
 
+@pytest.mark.skipif(
+    not DataPaths().crypto_raw_root.exists(),
+    reason="requires local read-only upstream crypto archive",
+)
 def test_real_readonly_archives_load_and_verify_sha256() -> None:
     store = CausalStore()
     btc_15m = store.load_bars("BTCUSDT", "15m", months=("2025-01",))

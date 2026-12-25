@@ -153,6 +153,10 @@ def test_options_dual_sided_atm_rr25_and_rr1_sl_lock() -> None:
     assert pytest.approx(macro_similarity(f_a, f_b)) == 0.50
 
 
+@pytest.mark.skipif(
+    not DataPaths().crypto_raw_root.exists(),
+    reason="requires local read-only upstream crypto archive",
+)
 def test_real_binance_intraday_ablation_and_replica_verification(tmp_path: Path) -> None:
     paths = DataPaths(experiments_root=tmp_path / "experiments")
     run1 = run_intraday_ablation(paths=paths, symbols=("BTCUSDT",), months=("2025-01",))
@@ -162,6 +166,10 @@ def test_real_binance_intraday_ablation_and_replica_verification(tmp_path: Path)
     assert audit["strategies_verified"] == 8  # 4 ablation variants x 2 cost multipliers (1x, 2x)
 
 
+@pytest.mark.skipif(
+    not DataPaths().crypto_raw_root.exists(),
+    reason="requires local read-only upstream crypto archive",
+)
 def test_causal_4h_resampling_matches_native_archive_and_funding_carry() -> None:
     from ts2.data import CausalStore, resample_bars_causally
     from ts2.intraday import simulate_funding_carry

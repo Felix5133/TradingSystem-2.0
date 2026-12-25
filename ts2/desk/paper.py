@@ -101,9 +101,12 @@ def init_paper_book(
         description=TS2_PAPER_PRESETS[preset]["description"],
         created_utc=datetime.now(timezone.utc).isoformat(),
         initial_capital=float(capital),
+        peak_equity=float(capital),
         cash=float(capital),
         positions={},
+        futures_shorts=[],
         last_signal_date=None,
+        last_mark_date=None,
         rebalance_count=0,
     )
     book_path.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf8")
@@ -320,8 +323,9 @@ def apply_simulated_fills(
     book_dir: Path,
     orders_df: pd.DataFrame,
     signal_date: pd.Timestamp,
+    futures_hedge_plan: list[dict[str, object]] | None = None,
 ) -> dict[str, object]:
-    """Commit simulated reference-price fills to the local offline paper book (sells before buys)."""
+    """Commit simulated reference-price fills (and optional integer-lot IC/IM futures hedge) to the offline paper book."""
     book = load_paper_book(book_dir)
     date_int = signal_date.year * 10000 + signal_date.month * 100 + signal_date.day
     cash = float(book["cash"])
@@ -360,6 +364,25 @@ def apply_simulated_fills(
             )
             executed += 1
 
+    if futures_hedge_plan is not None:
+        recorded_shorts = []
+        for hleg in futures_hedge_plan:
+            lots = int(hleg.get("recommended_integer_short_lots", 0))
+            if lots > 0:
+                idx_code = str(hleg["index_code"])
+                recorded_shorts.append(
+                    dict(
+                        contract=str(hleg["contract"]),
+                        index_code=idx_code,
+                        short_lots=lots,
+                        entry_index_close=float(hleg["index_close"]),
+                        multiplier_cny=float(hleg.get("multiplier_cny", 200.0)),
+                        annual_basis_cost=0.045 if idx_code == "000905" else 0.06,
+                        opened_date=str(signal_date.date()),
+                    )
+                )
+        book["futures_shorts"] = recorded_shorts
+
     book["cash"] = round(cash, 2)
     book["positions"] = positions
     book["last_signal_date"] = str(signal_date.date())
@@ -375,10 +398,213 @@ def apply_simulated_fills(
             executed_orders=executed,
             cash=book["cash"],
             positions_count=len(positions),
+            futures_short_legs=len(book.get("futures_shorts") or []),
             book_sha256=sha256(book_path.read_bytes()).hexdigest(),
         ),
     )
     return book
+
+
+def compute_paper_mark_snapshot(
+    book: dict[str, object],
+    stock_closes: dict[str, float],
+    index_closes: dict[str, float],
+    mark_date: pd.Timestamp,
+    *,
+    margin_rate: float = 0.15,
+) -> dict[str, object]:
+    """Pure point-in-time mark-to-market valuation for stocks + integer-lot IC/IM futures shorts."""
+    cash = float(book["cash"])
+    init_cap = float(book["initial_capital"])
+    prev_peak = float(book.get("peak_equity") or init_cap)
+    positions: dict[str, dict] = dict(book.get("positions") or {})
+    futures_shorts: list[dict[str, object]] = list(book.get("futures_shorts") or [])
+
+    stock_mv = 0.0
+    stock_cost = 0.0
+    stale_count = 0
+    for code, info in positions.items():
+        sh = int(info["shares"])
+        c_px = float(info.get("cost_price", 0.0))
+        m_px = stock_closes.get(code)
+        if m_px is None or not np.isfinite(m_px) or m_px <= 0:
+            m_px = c_px
+            stale_count += 1
+        stock_mv += sh * float(m_px)
+        stock_cost += sh * c_px
+
+    stock_unreal_pnl = stock_mv - stock_cost
+
+    fut_details: list[dict[str, object]] = []
+    fut_net_pnl = 0.0
+    fut_margin_req = 0.0
+    fut_short_notional = 0.0
+    for leg in futures_shorts:
+        lots = int(leg["short_lots"])
+        if lots <= 0:
+            continue
+        idx_code = str(leg["index_code"])
+        entry_idx = float(leg["entry_index_close"])
+        cur_idx = float(index_closes.get(idx_code, entry_idx))
+        mult = float(leg.get("multiplier_cny", 200.0))
+        ann_basis = float(leg.get("annual_basis_cost", 0.06))
+        opened_dt = pd.Timestamp(str(leg.get("opened_date", str(mark_date.date()))))
+        days_held = max(0, int((mark_date - opened_dt).days))
+
+        price_pnl = lots * mult * (entry_idx - cur_idx)
+        basis_drag = lots * entry_idx * mult * ann_basis * (days_held / 365.0)
+        leg_net = price_pnl - basis_drag
+        cur_notional = lots * cur_idx * mult
+        leg_margin = cur_notional * margin_rate
+
+        fut_net_pnl += leg_net
+        fut_margin_req += leg_margin
+        fut_short_notional += cur_notional
+        fut_details.append(
+            dict(
+                contract=str(leg["contract"]),
+                index_code=idx_code,
+                short_lots=lots,
+                entry_index_close=round(entry_idx, 2),
+                mark_index_close=round(cur_idx, 2),
+                days_held=days_held,
+                price_pnl=round(price_pnl, 2),
+                accrued_basis_drag=round(basis_drag, 2),
+                net_futures_pnl=round(leg_net, 2),
+                current_short_notional=round(cur_notional, 2),
+                margin_required_15pct=round(leg_margin, 2),
+            )
+        )
+
+    total_equity = cash + stock_mv + fut_net_pnl
+    new_peak = max(prev_peak, total_equity)
+    drawdown = total_equity / max(new_peak, 1e-9) - 1.0
+    effective_cash_pool = max(cash + fut_net_pnl, 0.0)
+    margin_util = (fut_margin_req / effective_cash_pool) if (fut_margin_req > 0 and effective_cash_pool > 0) else (1.0 if fut_margin_req > 0 else 0.0)
+    net_exposure = (stock_mv - fut_short_notional) / max(total_equity, 1e-9)
+
+    alerts: list[str] = []
+    if margin_util > 0.85:
+        alerts.append("MARGIN_UTILIZATION_HIGH(>85%)")
+    if drawdown <= -0.10:
+        alerts.append("PORTFOLIO_DRAWDOWN_ALERT(<=-10%)")
+
+    return dict(
+        mark_date=str(mark_date.date()),
+        preset=str(book["preset"]),
+        initial_capital=round(init_cap, 2),
+        cash=round(cash, 2),
+        stock_positions=len(positions),
+        stale_positions=stale_count,
+        stock_market_value=round(stock_mv, 2),
+        stock_unrealized_pnl=round(stock_unreal_pnl, 2),
+        futures_short_notional=round(fut_short_notional, 2),
+        futures_net_pnl=round(fut_net_pnl, 2),
+        futures_margin_required=round(fut_margin_req, 2),
+        margin_utilization=round(margin_util, 4),
+        total_equity=round(total_equity, 2),
+        cum_return=round(total_equity / max(init_cap, 1e-9) - 1.0, 6),
+        peak_equity=round(new_peak, 2),
+        drawdown=round(drawdown, 6),
+        net_market_exposure=round(net_exposure, 4),
+        risk_alerts=alerts,
+        futures_legs=fut_details,
+    )
+
+
+def mark_paper_book(
+    book_dir: Path,
+    *,
+    mark_date_str: str | None = None,
+    paths: DataPaths | None = None,
+) -> tuple[Path, Path, dict[str, object]]:
+    """Mark an offline TS2 paper book (stocks + IC/IM integer-lot shorts) to archived market close on `mark_date`."""
+    store = CausalStore(paths)
+    ds = store.load_ashare()
+    book = load_paper_book(book_dir)
+
+    target_date = pd.Timestamp(mark_date_str) if mark_date_str else ds.calendar[-1]
+    if target_date not in ds.calendar:
+        raise ValueError(f"mark date {target_date.date()} not in archived trading calendar")
+    if book.get("last_signal_date") and target_date < pd.Timestamp(str(book["last_signal_date"])):
+        raise ValueError(f"mark date {target_date.date()} precedes last rebalance {book['last_signal_date']}")
+
+    day_panel = ds.panel.loc[target_date]
+    tradable_slice = day_panel[day_panel["tradable"].astype(bool)]
+    stock_closes = tradable_slice["close"].astype(float).to_dict()
+    index_closes = {
+        code: float(idf["close"].loc[:target_date].iloc[-1])
+        for code, idf in ds.indices.items()
+    }
+
+    snap = compute_paper_mark_snapshot(book, stock_closes, index_closes, target_date)
+
+    # Persist peak_equity and last_mark_date into paper_book.json
+    book["peak_equity"] = snap["peak_equity"]
+    book["last_mark_date"] = snap["mark_date"]
+    book_path = book_dir / "paper_book.json"
+    book_path.write_text(json.dumps(book, indent=2, ensure_ascii=False), encoding="utf8")
+
+    # Idempotently upsert nav_history.csv
+    nav_csv = book_dir / "nav_history.csv"
+    nav_row = pd.DataFrame(
+        [
+            dict(
+                mark_date=snap["mark_date"],
+                total_equity=snap["total_equity"],
+                cum_return=snap["cum_return"],
+                drawdown=snap["drawdown"],
+                cash=snap["cash"],
+                stock_market_value=snap["stock_market_value"],
+                stock_unrealized_pnl=snap["stock_unrealized_pnl"],
+                futures_short_notional=snap["futures_short_notional"],
+                futures_net_pnl=snap["futures_net_pnl"],
+                margin_utilization=snap["margin_utilization"],
+                net_market_exposure=snap["net_market_exposure"],
+                alerts="|".join(snap["risk_alerts"]),  # type: ignore[arg-type]
+            )
+        ]
+    )
+    if nav_csv.exists():
+        old_nav = pd.read_csv(nav_csv)
+        old_nav = old_nav[old_nav["mark_date"].astype(str) != str(snap["mark_date"])]
+        merged_nav = pd.concat([old_nav, nav_row], ignore_index=True).sort_values("mark_date")
+    else:
+        merged_nav = nav_row
+    merged_nav.to_csv(nav_csv, index=False, encoding="utf-8-sig")
+
+    tag = target_date.strftime("%Y%m%d")
+    md_path = book_dir / f"mark_{tag}.md"
+    alert_txt = "、".join(snap["risk_alerts"]) if snap["risk_alerts"] else "无（保证金与回撤均处于安全阈值内）"  # type: ignore[arg-type]
+    md_lines = [
+        f"# TS2 模拟盘联合盯市估值单（{snap['mark_date']}）",
+        "",
+        "> 离线只读归档盯市核算（股票多头未复权市值 + 中金所 200 元/点整手期指空头浮动损益与贴水计提）。",
+        "",
+        f"- 策略预设：`{snap['preset']}`｜初始本金：`{snap['initial_capital']:,.2f}` 元",
+        f"- **盯市总权益**：**`{snap['total_equity']:,.2f}` 元**（累计净收益率 `{snap['cum_return'] * 100:+.2f}%`，历史峰值 `{snap['peak_equity']:,.2f}` 元，当前水下回撤 `{snap['drawdown'] * 100:.2f}%`）",
+        f"- 股票多头：`{snap['stock_positions']}` 只（停牌回退 `{snap['stale_positions']}` 只），市值 `{snap['stock_market_value']:,.2f}` 元，浮动盈亏 `{snap['stock_unrealized_pnl']:+,.2f}` 元",
+        f"- 期指空头：总名义 `{snap['futures_short_notional']:,.2f}` 元，净浮动损益（含贴水计提）`{snap['futures_net_pnl']:+,.2f}` 元，15% 保证金占用 `{snap['futures_margin_required']:,.2f}` 元（保证金占用率 `{snap['margin_utilization'] * 100:.1f}%`）",
+        f"- 组合净市场敞口：`{snap['net_market_exposure'] * 100:+.2f}%`｜风控告警：{alert_txt}",
+    ]
+    for fl in snap["futures_legs"]:  # type: ignore[union-attr]
+        md_lines.append(
+            f"  - `{fl['contract']}` `{fl['short_lots']}` 手：开仓指数 `{fl['entry_index_close']}` → 盯市 `{fl['mark_index_close']}`（持仓 `{fl['days_held']}` 天），点位盈亏 `{fl['price_pnl']:+,.2f}` 元，贴水计提 `-{fl['accrued_basis_drag']:,.2f}` 元，净损益 `{fl['net_futures_pnl']:+,.2f}` 元"
+        )
+    md_path.write_text("\n".join(md_lines) + "\n", encoding="utf8")
+
+    _append_audit(
+        book_dir,
+        dict(
+            event="paper_mark_to_market",
+            mark_date=snap["mark_date"],
+            total_equity=snap["total_equity"],
+            drawdown=snap["drawdown"],
+            margin_utilization=snap["margin_utilization"],
+            alerts=snap["risk_alerts"],
+        ),
+    )
+    return nav_csv, md_path, snap
 
 
 def run_paper_plan(
@@ -449,7 +675,7 @@ def run_paper_plan(
     md_path.write_text("\n".join(md_lines) + "\n", encoding="utf8")
 
     if apply_fills and not orders_df.empty:
-        apply_simulated_fills(book_dir, orders_df, target_date)
+        apply_simulated_fills(book_dir, orders_df, target_date, futures_hedge_plan=hedge_legs)
     return csv_path, md_path, summary
 
 

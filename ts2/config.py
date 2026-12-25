@@ -132,3 +132,11 @@ class DataPaths:
     @property
     def academic_dir(self) -> Path:
         return self.ashare_root / "academic"
+
+    @property
+    def etf_dir(self) -> Path:
+        return self.ashare_root / "etf"
+
+    @property
+    def dividend_dir(self) -> Path:
+        return self.ashare_root / "r6_dividend"
