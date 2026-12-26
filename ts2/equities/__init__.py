@@ -7,6 +7,14 @@ from .dividend_alpha import (
     run_dividend_factor_ablation_study,
 )
 from .execution import audit_holdings, calculate_fees, replay, round_lot
+from .factor_expansion import (
+    V27_EXPANSION_RECIPES,
+    attach_v27_expansion_scores,
+    audit_cross_sectional_rank_ic,
+    compute_pit_net_buyback_yield,
+    compute_vwap_dev_and_abn_turn,
+    run_factor_expansion_study,
+)
 from .factors import TS2_RECIPES, build_ts2_equity_panel, compute_ivol_vectorized
 from .hedge import (
     apply_asymmetric_overlay,
@@ -23,6 +31,11 @@ from .hedging_reality import (
     replay_etf_short_hedged,
     run_hedging_reality_study,
 )
+from .intraday_exec_audit import (
+    EXEC_5M_ALGOS,
+    evaluate_5m_execution_algorithms_on_bars,
+    run_ashare_5m_execution_audit,
+)
 from .neutral_allocator import (
     apply_free_margin_cash_yield,
     compute_causal_band_residual_weights,
@@ -34,18 +47,31 @@ from .portfolio import allocate_industry_seats, build_targets, compute_entry_gap
 from .study import run_equities_study
 
 __all__ = [
+    "EXEC_5M_ALGOS",
     "TS2_RECIPES",
+    "V27_EXPANSION_RECIPES",
     "allocate_industry_seats",
     "apply_asymmetric_overlay",
+    "apply_free_margin_cash_yield",
+    "attach_orthogonal_dividend_scores",
+    "attach_v27_expansion_scores",
+    "audit_cross_sectional_rank_ic",
+    "audit_fifo_dividend_withholding_tax",
     "audit_holdings",
     "build_targets",
     "build_ts2_equity_panel",
     "calculate_fees",
+    "compute_causal_band_residual_weights",
     "compute_entry_gap_flags",
     "compute_ivol_vectorized",
+    "compute_pit_net_buyback_yield",
+    "compute_pit_ttm_dividend_yield",
+    "compute_vwap_dev_and_abn_turn",
     "cross_sectional_orthogonalize",
     "diagnose_hedge_fracture",
+    "dividend_tax_rate_for_holding_days",
     "estimate_rolling_beta",
+    "evaluate_5m_execution_algorithms_on_bars",
     "group_pct_rank",
     "orthogonalize_and_rank",
     "replay",
@@ -56,15 +82,11 @@ __all__ = [
     "replay_etf_short_hedged",
     "replay_index_hedged",
     "round_lot",
+    "run_ashare_5m_execution_audit",
     "run_capacity_stress_study",
     "run_dividend_factor_ablation_study",
     "run_equities_study",
+    "run_factor_expansion_study",
     "run_hedging_reality_study",
     "run_neutral_enhancement_study",
-    "apply_free_margin_cash_yield",
-    "attach_orthogonal_dividend_scores",
-    "audit_fifo_dividend_withholding_tax",
-    "compute_causal_band_residual_weights",
-    "compute_pit_ttm_dividend_yield",
-    "dividend_tax_rate_for_holding_days",
 ]

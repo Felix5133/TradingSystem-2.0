@@ -2,7 +2,7 @@
 
 本目录（`d:\交易系统2.0`）实现双赛道统一的深模块量化研究、回测审计与本地离线模拟盘系统 `ts2`，严格以只读方式消费上游 SHA256 校验归档数据，零外部网络依赖、零实盘私钥、全实验批次不可变登记与 `--replica` 双跑逐字节复现。
 
-## 1. 顶层目录布局（截至 v2.6）
+## 1. 顶层目录布局（截至 v2.7）
 
 ```text
 d:\交易系统2.0\
@@ -13,7 +13,7 @@ d:\交易系统2.0\
 ├── ts2/                              # 核心深模块源码包
 │   ├── __init__.py
 │   ├── config.py                     # 只读上游路径契约、交易摩擦常数与安全不变量 (DEPLOYABLE=False)
-│   ├── cli.py                        # 统一 18 子命令入口 (equities-study / capacity-stress / hedge-reality / dividend-ablate / neutral-enhance / intraday-ablate / intraday-robustness / intraday-mtf-exec / intraday-15m-maker / portfolio-gate / drawdown-anatomy / verify / doctor / portal / paper-init / paper-plan / paper-mark / paper-roll / intraday-preview / briefing)
+│   ├── cli.py                        # 统一 23 子命令入口 (equities-study / capacity-stress / hedge-reality / dividend-ablate / factor-expand / ashare-5m-exec / neutral-enhance / intraday-ablate / intraday-robustness / intraday-mtf-exec / intraday-15m-maker / intraday-ts-momentum / portfolio-gate / drawdown-anatomy / verify / doctor / portal / paper-init / paper-plan / paper-mark / paper-roll / intraday-preview / briefing)
 │   ├── data/                         # 共享深模块 1：时点因果只读数据底座 (CausalStore)
 │   │   ├── ashare.py                 # A 股行情/完整 OHLCV/财报/股本/申万行业/三大指数/CH-3/三大宽基 ETF/现金分红双层 SHA256 加载
 │   │   ├── intraday.py               # Binance USD-M 多周期 K 线 (taker_buy_volume/count)、8h 费率 .CHECKSUM 加载与 1h->4h/1d 完备桶重采样
@@ -28,6 +28,8 @@ d:\交易系统2.0\
 │   │   ├── capacity.py               # 单档 100万–2500万 / 全四档 400万–1亿元真实整手与 1% ADV 排队容量压力测试
 │   │   ├── hedging_reality.py        # FIFO 差别化股息红利税 (20%/10%/0%) 与 200万–4000万 200 元/点离散整手 IC/IM vs ETF 融券对冲审计
 │   │   ├── dividend_alpha.py         # 严格时点因果 TTM 股息率与 OLS 正交现金派息意愿因子 (f_div_payout_ortho) 税后消融研究
+│   │   ├── factor_expansion.py       # 二梯队储备因子 (净回购 f_no_dilution_ortho / VWAP 支撑 f_vwap_dev_ortho / 异常换手 f_abn_turn_ortho) RankIC HAC 与税后消融
+│   │   ├── intraday_exec_audit.py    # A 股 2026 T+1 调仓日内 5 分钟拆单算法 (Open / 早盘 TWAP / 全日 VWAP / 尾盘 TWAP) 滑点与参与率审计
 │   │   └── neutral_allocator.py      # 税后离散整手跨市值带残差下行半波动率动态配权与滞后 CH-3 自由现金无风险计息增强
 │   ├── intraday/                     # 赛道 B：多品种日内/波段价格行为 + 微观结构单票聚合 + 15m/1h/4h/8h 多机制研究台
 │   │   ├── microstructure.py         # Al Brooks 5 周期/3 ATR 门控、零前视 Frozen VP、三层 CVD 背离、吸收/OFI/防撤单热力墙、期权 IV/RR25
@@ -36,6 +38,7 @@ d:\交易系统2.0\
 │   │   ├── trend.py                  # 无止盈封顶 4H 唐奇安趋势 + 吊灯移动止损 + 零前视微观结构门控引擎
 │   │   ├── mtf_exec.py               # 跨周期 4H 微观趋势信号 + 1H 原生被动回踩限价 Maker 与主动订单流防踏空混合执行引擎
 │   │   ├── maker_reversal.py         # 15m 震荡区间冻结价值区边缘拒绝 + 双边被动驻留 Maker 限价入场与冻结 POC 回归消融引擎
+│   │   ├── ts_momentum.py            # 16m 1H 滚动分位数多尺度时序动量、波动率突破与三支柱核心证伪对照引擎
 │   │   ├── engine.py                 # 因果 K 线撮合引擎 (被动 Maker 2bps vs 主动 Taker 7.5bps、RR1 仅调 SL、TP1 平半仓锁原位止损)
 │   │   ├── deciders.py               # 参数化规则决策器与跨变体共享因果特征缓存
 │   │   ├── ablation.py               # 1x / 2x 摩擦下多周期 (15m/1h/4h) 特征栈、4H 趋势与套利组合定量消融 + PBO/BY-FDR 审计
@@ -53,7 +56,7 @@ d:\交易系统2.0\
 │       ├── walkforward.py            # paper-roll 跨期连续整手调仓、期指换月损益现金结转与逐日联合盯市回放器
 │       ├── briefing.py               # 双赛道时点因果联合研究与风控简报生成器 (Markdown + JSON，零外链)
 │       └── portal.py                 # 双跑 SHA256 指纹自动折叠配对门户 (portal.html)、置顶旗舰记分卡与净值+水下回撤双 SVG 看板
-├── tests/                            # 34 项覆盖阶段 1–9 深模块外部契约与防前视不变性的自动化回归测试
+├── tests/                            # 37 项覆盖阶段 1–10 深模块外部契约与防前视不变性的自动化回归测试
 │   ├── test_phase1_data_and_audit.py
 │   ├── test_phase2_equities.py
 │   ├── test_phase3_intraday.py
@@ -62,7 +65,8 @@ d:\交易系统2.0\
 │   ├── test_phase6_v23_reality_and_mark.py
 │   ├── test_phase7_v24_dividend_and_briefing.py
 │   ├── test_phase8_v25_mtf_neutral_and_roll.py
-│   └── test_phase9_v26_anatomy_maker_and_portal.py
+│   ├── test_phase9_v26_anatomy_maker_and_portal.py
+│   └── test_phase10_v27_factors_5m_exec_and_tsmom.py
 ├── docs/                             # 因子蓝图、架构文档、技术规范与阶段审计日志
 │   ├── EFFECTIVE_FACTORS_AND_INDICATORS.md
 │   ├── ARCHITECTURE_2_0.md
@@ -78,32 +82,40 @@ d:\交易系统2.0\
 └── paper_desk/                       # [Git 忽略本地产物] 本地离线模拟盘账本、盯市历史与跨赛道联合简报
 ```
 
-## 2. 全套 13 项 CLI 命令速查
+## 2. 全套 23 项 CLI 命令速查
 
 ```powershell
-# 1. 运行全量 28 项单元与集成测试 / 全局只读上游 SHA256 与实验完整性自检
+# 1. 运行全量 37 项单元与集成测试 / 全局只读上游 SHA256 与实验完整性自检
 python -m pytest -v
 python -m ts2.cli doctor
 
-# 2. 赛道 A：正交多因子主研究 / 亿元级容量压测 / 红利税与离散整手期指现实审计 / 正交现金派息消融
+# 2. 赛道 A：正交多因子主研究 / 容量压测 / 红利税与离散期指现实审计 / 现金派息消融 / 二梯队因子扩展 / 5m 拆单审计 / 中性现金增强
 python -m ts2.cli equities-study
 python -m ts2.cli capacity-stress
 python -m ts2.cli hedge-reality
 python -m ts2.cli dividend-ablate
+python -m ts2.cli factor-expand
+python -m ts2.cli ashare-5m-exec
+python -m ts2.cli neutral-enhance
 
-# 3. 赛道 B：多周期微观结构消融 / 16 个月 4H 二维参数高原与 BTC+ETH 反波动率自适应核心
+# 3. 赛道 B：多周期微观消融 / 4H 参数高原与多币核心 / 4H+1H 混合执行 / 15m 被动 Maker 回归 / 1H 滚动时序动量对照
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
+python -m ts2.cli intraday-mtf-exec
+python -m ts2.cli intraday-15m-maker
+python -m ts2.cli intraday-ts-momentum
 python -m ts2.cli intraday-preview --symbol BTCUSDT --interval 4h
 
-# 4. 跨赛道收缩协方差与硬风控网关 / 实验双跑独立审计 / 重建离线研究门户
+# 4. 跨赛道收缩协方差与硬风控网关 / Carino 四因子回撤解剖 / 实验双跑独立审计 / 重建离线研究门户
 python -m ts2.cli portfolio-gate --equities-exp experiments/<EQ_UUID> --intraday-exp experiments/<IN_UUID>
+python -m ts2.cli drawdown-anatomy --equities-exp experiments/<EQ_UUID> --intraday-exp experiments/<IN_UUID> --gate-exp experiments/<GATE_UUID>
 python -m ts2.cli verify experiments/<RUN1> --replica experiments/<RUN2>
 python -m ts2.cli portal
 
-# 5. 本地离线模拟盘调仓、股票+期指联合盯市与跨赛道一键联合简报
+# 5. 本地离线模拟盘单点调仓、联合盯市、多期连续逐日滚动回放与跨赛道一键联合简报
 python -m ts2.cli paper-init paper_desk/ts2_all4_dual_2000w --preset ts2_all4_dual_hedged_ic_im --capital 20000000 --overwrite
 python -m ts2.cli paper-plan paper_desk/ts2_all4_dual_2000w --date 2026-08-31 --apply-fills
 python -m ts2.cli paper-mark paper_desk/ts2_all4_dual_2000w --date 2026-09-30
+python -m ts2.cli paper-roll paper_desk/ts2_2026_walkforward_2000w --start 2026-01-01 --end 2026-09-30 --capital 20000000
 python -m ts2.cli briefing --date 2026-09-30
 ```

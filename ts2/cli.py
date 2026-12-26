@@ -36,13 +36,16 @@ from .desk.portal import build_experiment_dashboard, build_research_portal, disc
 from .desk.walkforward import roll_paper_book_walkforward
 from .equities.capacity import DEFAULT_SLEEVE_CAPITALS, run_capacity_stress_study
 from .equities.dividend_alpha import run_dividend_factor_ablation_study
+from .equities.factor_expansion import run_factor_expansion_study
 from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_reality_study
+from .equities.intraday_exec_audit import DEFAULT_EXEC_AUDIT_CAPITAL, run_ashare_5m_execution_audit
 from .equities.neutral_allocator import run_neutral_enhancement_study
 from .equities.study import run_equities_study
 from .intraday.ablation import run_intraday_ablation
 from .intraday.maker_reversal import run_15m_maker_reversal_study
 from .intraday.mtf_exec import run_mtf_execution_study
 from .intraday.robustness import run_intraday_robustness_study
+from .intraday.ts_momentum import run_intraday_ts_momentum_study
 from .risk.allocator import ALLOCATION_METHODS
 from .risk.guard import replay_guarded_portfolio
 
@@ -221,6 +224,8 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
         raise ValueError("2026.parquet SHA256 mismatch")
     etf_map = load_broad_etfs(paths)
     div_df = load_cash_dividends(paths)
+    r5_dir = paths.ashare_root / "r5_bars"
+    r5_count = len(list(r5_dir.glob("*.csv"))) if r5_dir.exists() else 0
 
     # 2) Verify all Binance Vision raw zip `.CHECKSUM` pairs
     binance_zips = sorted(paths.crypto_raw_root.glob("*.zip"))
@@ -257,6 +262,7 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
         "ashare_indices_verified": len(idx_map),
         "broad_etfs_verified": len(etf_map),
         "cash_dividend_events_verified": len(div_df),
+        "r5_5m_bar_files_verified": r5_count,
         "ch3_months_verified": len(ch3_df),
         "industry_rows_verified": len(ind_df),
         "binance_raw_zips_verified": len(binance_zips),
@@ -281,6 +287,11 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("dividend-ablate", help="Run A-share PIT TTM dividend yield & OLS-orthogonalized payout ablation study")
 
+    sub.add_parser("factor-expand", help="Run A-share v2.7 PIT net buyback, VWAP cost-support & abnormal turnover RankIC/ablation study")
+
+    p_e5 = sub.add_parser("ashare-5m-exec", help="Run A-share 2026 T+1 rebalance-day 5m intraday order-splitting slippage audit")
+    p_e5.add_argument("--capital", type=float, default=DEFAULT_EXEC_AUDIT_CAPITAL)
+
     p_ne = sub.add_parser("neutral-enhance", help="Run after-tax discrete IC/IM dynamic band residual-downvol & RF cash study")
     p_ne.add_argument("--capital", type=float, default=20_000_000.0)
 
@@ -302,6 +313,10 @@ def main(argv: list[str] | None = None) -> int:
     p_m15 = sub.add_parser("intraday-15m-maker", help="Run 15m Frozen-VA boundary rejection Maker vs Taker reversal ablation")
     p_m15.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_m15.add_argument("--months", nargs="*", default=["2025-01"])
+
+    p_tsm = sub.add_parser("intraday-ts-momentum", help="Run 16m 1H rolling-quantile multi-scale TS-momentum, vol-breakout & Tri-Pillar study")
+    p_tsm.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
+    p_tsm.add_argument("--months", nargs="*", default=None)
 
     p_gt = sub.add_parser("portfolio-gate", help="Run Cross-Track Shrunk-Covariance & RiskGuard study")
     p_gt.add_argument("--equities-exp", type=Path, required=True)
@@ -375,6 +390,16 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "factor-expand":
+        out = run_factor_expansion_study()
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "ashare-5m-exec":
+        out = run_ashare_5m_execution_audit(capital=args.capital)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "neutral-enhance":
         out = run_neutral_enhancement_study(capital=args.capital)
         _seal_dashboard(out)
@@ -409,6 +434,12 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "intraday-15m-maker":
         months = tuple(args.months) if args.months else None
         out = run_15m_maker_reversal_study(symbols=tuple(args.symbols), months=months)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "intraday-ts-momentum":
+        months = tuple(args.months) if args.months else None
+        out = run_intraday_ts_momentum_study(symbols=tuple(args.symbols), months=months)
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))

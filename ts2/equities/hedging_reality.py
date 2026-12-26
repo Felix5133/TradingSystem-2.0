@@ -100,8 +100,7 @@ def audit_fifo_dividend_withholding_tax(
 
         # 1) Adjust existing lots for split/bonus share ratio changes before open trades & credit ex-date dividends
         day_divs = dict(divs_by_day.get(day, ()))
-        active_codes = set(lots_book.keys())
-        for code in list(active_codes):
+        for code in sorted(lots_book.keys()):
             q_lots = lots_book.get(code)
             if not q_lots:
                 continue
@@ -164,7 +163,8 @@ def audit_fifo_dividend_withholding_tax(
 
     # Compute unrealized accrued tax at terminal date for transparency
     accrued_end_tax = 0.0
-    for q_lots in lots_book.values():
+    for code in sorted(lots_book.keys()):
+        q_lots = lots_book[code]
         for lot in q_lots:
             if lot.shares > 1e-6 and lot.dividends_per_share:
                 h_days = int((end_dt - lot.buy_date).days)

@@ -38,6 +38,9 @@
   - `neutral_allocator`（跨市值带残差下行半波动率动态配权与自由现金无风险计息）：对未被 15% 期指保证金占用的自由预留现金按滞后已知完整月 CH-3 `rf_mon` 计息（零额外波动与回撤代价提升 `+17.7 ~ +18.9 bps/年`）；滞后 60 日对冲残差下行半波动率反比配权在 2024 微盘流动性冲击年将最大回撤相对削减 21%（`-6.01% → -4.74%`）。
 - **正交现金派息意愿因子消融与主配方防挑选纪律（`ts2.equities.dividend_alpha`）**：
   - 严格基于 `available_date < signal_date` 且 `ex_date` 处于过去 365 日内的已实施现金分红构造 `raw_div_yield_ttm`，并在 `(date, band)` 内对 `(f_value_blend, f_value_ep, f_quality_clean)` 做横截面 OLS 正交化得到 `f_div_payout_ortho`（将原始股息率与估值共线导致的 `VIF = 1.658` 压回 `1.038 ~ 1.040`，全配方最大 `VIF <= 1.459 < 1.5`）；实证表明其在 `100-200` 亿中盘档具备税后年化 `+101 bps` 增量与免税长持降换手优势，但在 `50-100`/`200-500` 亿及 2026 扩展期不占优，故严守防后验挑选原则，保持四档主旗舰配方不变。
+- **二梯队储备因子扩展、横截面 RankIC HAC 审计与 T+1 日内 5m 拆单滑点审计（`ts2.equities.factor_expansion`、`ts2.equities.intraday_exec_audit`）**：
+  - 三项严格时点因果储备因子（`f_no_dilution_ortho` 12 个月净回购缩股率、`f_vwap_dev_ortho` 20 日未复权 VWAP 成本支撑偏离含因果量纲自动校准、`f_abn_turn_ortho` 20d/60d 异常换手降温）经横截面 OLS 正交化后自身 `VIF ∈ [1.009, 1.065]`，三套增强配方全员满足 `VIF <= 1.493 < 1.5`；单因子残差 RankIC 在 2020–2025 均显著为正（`f_no_dilution_ortho` 月频 `HAC t = +3.70`；`f_vwap_dev_ortho` 与 `f_abn_turn_ortho` 双周频 `HAC t = +3.37 / +2.96`），双周频 `ts2_biweekly_fast_v27` 在 2023–2026 呈现税后正增量，但全样本（2020–2025）Top-30 持仓不优于原一梯队主配方，坚守防挑优准则保持默认 `TS2_RECIPES` 与 `BAND_FLAGSHIP_SCORE` 不变；
+  - `intraday_exec_audit` 基于只读 `r5_bars`（469 份 2026 月初 T+1 执行日 5 分钟未复权 K 线，组合 SHA256 锁定），在 5% 单棒成交量上限与未成交结转约束下对比 `open_benchmark`、`twap_first_30m`、`vwap_full_day` 与 `twap_last_30m`，揭示月初调仓日内显著正漂移特征（买单宜开盘/早盘执行，卖单采用早盘 30m TWAP 或全日 VWAP 平均较开盘价增厚 `+6.18 bps` / `+12.89 bps`）。
 
 ## 3. 赛道 B（`ts2.intraday`）技术规范
 
@@ -48,7 +51,8 @@
    - `RR1 ∈ [1.0, 1.5]` **仅微调止损 SL**（严禁人为下压结构目标位 TP1，且调整后 SL 不得跨越入场价）；触及 `TP1` 平半仓（50%）并**保持原始结构止损位不变**，剩余半仓博取 `TP2`；
    - 被动驻留限价单（Resting Limit 入场及 `TP1/TP2/Frozen POC` 限价止盈）按被动 Maker 费率（`1x = 2.0 bps/边`）结算，主动突破单（Stop 入场）、止损出场与超时市价平仓按全额 Taker 费率+点差+滑点（`1x = 7.5 bps/边`，`2x = 15.0 bps/边`）结算；其中 `simulate_15m_va_maker_reversal`（`ts2.intraday.maker_reversal`）针对 15m 震荡区间（冻结价值区宽度 `>= 2.2 ATR` + 边缘拒绝 + 订单流衰竭门控）采用双边被动 Maker 限价入场与冻结 POC 止盈（同棒 SL/TP 冲突严格优先判止损），将 15m 总摩擦削减约 60% 并在 `ETHUSDT` 15m 上实现净收益转正（夏普 `1.845`）；
    - `simulate_4h_trend_micro` 与 `simulate_4h_signal_1h_micro_exec`（`ts2.intraday.mtf_exec`）：无固定止盈封顶的 4H 唐奇安 20 棒突破 + 3.2 ATR 吊灯棘轮移动止损引擎，支持零前视微观结构门控（经 12 组二维参数邻域验证为 1x/2x 全网格 100% 盈利高原）；并支持下沉至原生 `1H` K 线执行 `0.20 ATR` 被动回踩限价单（Maker `2.0 bps`）+ `1H` 单票主动订单流（`|flow_vote| >= 0.22`）防踏空追入混合撮合（实证节约 `27.4%–27.9%` 总摩擦，在 `ETHUSDT` 2x 恶劣摩擦下实现净收益与回撤双改善，而单边奔逸型 `BTCUSDT` 适用直接 4H Taker 执行以规避回踩逆向选择）；
-   - `simulate_funding_carry` 与 `blend_cross_symbol_vol_adaptive`：基于已结算 8h 资金费率 9/21 次结算快慢均值迟滞状态机，`i` 棒收盘出信号、`i+1` 棒建平仓（严格满足 `signal_time < entry_time`），双边扣除现货+永续双腿摩擦（1x = 15 bps/次，2x = 30 bps/次）；并支持基于滞后 15 日实现波动率与已结算费率水位的 BTC+ETH 因果反波动率趋势套利自适应核心组合（`MULTI/4h/vol_adaptive_core`）。
+   - `simulate_funding_carry` 与 `blend_cross_symbol_vol_adaptive`：基于已结算 8h 资金费率 9/21 次结算快慢均值迟滞状态机，`i` 棒收盘出信号、`i+1` 棒建平仓（严格满足 `signal_time < entry_time`），双边扣除现货+永续双腿摩擦（1x = 15 bps/次，2x = 30 bps/次）；并支持基于滞后 15 日实现波动率与已结算费率水位的 BTC+ETH 因果反波动率趋势套利自适应核心组合（`MULTI/4h/vol_adaptive_core`）；
+   - `simulate_1h_rolling_ts_momentum`（`ts2.intraday.ts_momentum`）：1H 过去 60 日（1440 棒）严格因果滚动经验分位数多尺度动量（12h/48h）与波动率突破（24h）引擎；16 个月实证表明 1H 高换手（165–300 笔）在真实 Taker 摩擦与震荡均值回归下无法产生稳健净超额（全族 `CSCV PBO = 0.600`），作为证伪对照正式留档，反向确证赛道 B 坚持低频 4H 唐奇安微观门控趋势的必要性。
 
 ## 4. 跨赛道风控网关（`ts2.risk`）、模拟盘联合盯市与全局自检（`ts2.cli doctor`）
 

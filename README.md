@@ -4,16 +4,16 @@
 
 ## 核心架构
 
-- **`ts2.data`（时点因果只读数据底座）**：A 股全套行情/完整 OHLCV/财报/股本/申万时点行业/三大指数/CH-3 因子/三大宽基 ETF（`510300`/`510500`/`512100`）/全市场逐笔现金分红（`r6_dividend`）SHA256 校验加载；Binance USD-M 多周期 K 线（含真实 `taker_buy_volume` / `trade_count`）与 8h `fundingRate` `.CHECKSUM` 校验加载，以及 `1h → 4h/1d` 完备桶严格因果重采样。
+- **`ts2.data`（时点因果只读数据底座）**：A 股全套行情/完整 OHLCV/财报/股本/申万时点行业/三大指数/CH-3 因子/三大宽基 ETF（`510300`/`510500`/`512100`）/全市场逐笔现金分红（`r6_dividend`）/调仓日 5 分钟未复权 K 线（`r5_bars`，469 文件组合 SHA256 校验）加载；Binance USD-M 多周期 K 线（含真实 `taker_buy_volume` / `trade_count`）与 8h `fundingRate` `.CHECKSUM` 校验加载，以及 `1h → 4h/1d` 完备桶严格因果重采样。
 - **`ts2.equities`（赛道 A：A 股异构正交多因子 2.0）**：
   - 横截面 OLS 残差去共线与双估值锚融合（全配方 `VIF < 1.5`）；
-  - `20-50`、`50-100`、`100-200`、`200-500` 亿异构配方 + 10 交易日双周频快变量层；
-  - 持仓状态感知的**仅新开仓隔夜跳空过滤**（`entry_gap`）、未复权整手 `1% ADV` 容量排队执行与 **FIFO 差别化股息红利税（20%/10%/0%）真实损耗审计**；
+  - `20-50`、`50-100`、`100-200`、`200-500` 亿异构配方 + 10 交易日双周频快变量层 + **二梯队储备因子库（`f_no_dilution_ortho` 净回购缩股、`f_vwap_dev_ortho` VWAP 成本支撑、`f_abn_turn_ortho` 异常换手降温）RankIC HAC 与税后消融（`factor-expand`）**；
+  - 持仓状态感知的**仅新开仓隔夜跳空过滤**（`entry_gap`）、未复权整手 `1% ADV` 容量排队执行、**T+1 调仓日内 5 分钟拆单算法（Open / 早盘 TWAP / 全日 VWAP / 尾盘 TWAP）真实滑点审计（`ashare-5m-exec`）** 与 **FIFO 差别化股息红利税（20%/10%/0%）真实损耗审计**；
   - 60 日滚动 OLS 动态 Beta 单/双指数（中证 500 `IC` + 中证 1000 `IM`）对冲、风格断裂实质降敞口、下行非对称风控叠层、**200万–4000万 200 元/点离散整手期指 vs 宽基 ETF 融券对冲现实审计**、**正交现金派息意愿因子（`f_div_payout_ortho`）税后消融**及百万至亿元级容量压力测试。
 - **`ts2.intraday`（赛道 B：多品种价格行为、微观订单流与套利消融台）**：
   - Al Brooks 5 周期分类与 `>= 3 ATR` 空间门控、零前视冻结价值区（Frozen VP）、三层 CVD 背离与同源订单流单票聚合器；
   - 被动挂单 Maker（2.0 bps）与主动吃单 Taker（7.5 bps）费率区分、`RR1 ∈ [1.0, 1.5]` 仅调止损、TP1 平半仓锁原位止损博 TP2；
-  - 无固定止盈封顶的 4H 唐奇安趋势 + 吊灯移动止损微观门控（`trend_4h_micro`，12 组二维参数邻域 1x/2x 全网格 100% 盈利高原）、跨周期 `4H+1H` 微观回踩 Maker 混合执行、**15m 震荡区间冻结价值区边缘双边被动 Maker 限价均值回归（`maker_reversal`）**、双腿真实摩擦 8H 资金费率套利（`funding_carry_8h`）及 **BTC+ETH 因果反波动率趋势套利自适应核心（`MULTI/4h/vol_adaptive_core`）**。
+  - 无固定止盈封顶的 4H 唐奇安趋势 + 吊灯移动止损微观门控（`trend_4h_micro`，12 组二维参数邻域 1x/2x 全网格 100% 盈利高原）、跨周期 `4H+1H` 微观回踩 Maker 混合执行、**15m 震荡区间冻结价值区边缘双边被动 Maker 限价均值回归（`maker_reversal`）**、**1H 滚动分位数多尺度时序动量/波动率突破证伪对照（`ts_momentum`）**、双腿真实摩擦 8H 资金费率套利（`funding_carry_8h`）及 **BTC+ETH 因果反波动率趋势套利自适应核心（`MULTI/4h/vol_adaptive_core`）**。
 - **`ts2.risk` & `ts2.audit` & `ts2.desk`（跨赛道风控网关、独立审计与本地模拟盘）**：
   - 周末复利无损跨资产对齐、5% 对角收缩协方差 6 种资金配置器（`hrp` / `inverse_vol` / `risk_parity` / `equal` / `mean_variance` / `kelly`）与 `RiskGuard` 硬风控网关；
   - Newey-West HAC、任意相关 Benjamini-Yekutieli FDR、PSR/DSR、CSCV PBO 过拟合概率、**Carino 四因子水下回撤正交解剖与四大历史危机压力矩阵（`drawdown-anatomy`）** 及独立 `verify --replica` / `doctor` 全局防篡改自检；
@@ -33,6 +33,8 @@ python -m ts2.cli equities-study
 python -m ts2.cli capacity-stress
 python -m ts2.cli hedge-reality
 python -m ts2.cli dividend-ablate
+python -m ts2.cli factor-expand
+python -m ts2.cli ashare-5m-exec
 python -m ts2.cli neutral-enhance
 
 # 赛道 B：16 个月 4H/1D 微观结构消融 + 二维参数高原与多币核心 + 跨周期 4H+1H 微观回踩 Maker 混合执行
@@ -40,6 +42,7 @@ python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --incl
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
+python -m ts2.cli intraday-ts-momentum
 
 # 本地离线模拟盘：单点整手调仓 + 联合盯市 + 多期连续逐日滚动对账回放 + 双赛道联合简报
 python -m ts2.cli paper-init paper_desk/dual_2000w --preset ts2_all4_dual_hedged_ic_im --capital 20000000
