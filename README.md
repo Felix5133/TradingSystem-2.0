@@ -13,11 +13,11 @@
 - **`ts2.intraday`（赛道 B：多品种价格行为、微观订单流与套利消融台）**：
   - Al Brooks 5 周期分类与 `>= 3 ATR` 空间门控、零前视冻结价值区（Frozen VP）、三层 CVD 背离与同源订单流单票聚合器；
   - 被动挂单 Maker（2.0 bps）与主动吃单 Taker（7.5 bps）费率区分、`RR1 ∈ [1.0, 1.5]` 仅调止损、TP1 平半仓锁原位止损博 TP2；
-  - 无固定止盈封顶的 4H 唐奇安趋势 + 吊灯移动止损微观门控（`trend_4h_micro`，12 组二维参数邻域 1x/2x 全网格 100% 盈利高原）、双腿真实摩擦 8H 资金费率套利（`funding_carry_8h`）及 **BTC+ETH 因果反波动率趋势套利自适应核心（`MULTI/4h/vol_adaptive_core`）**。
+  - 无固定止盈封顶的 4H 唐奇安趋势 + 吊灯移动止损微观门控（`trend_4h_micro`，12 组二维参数邻域 1x/2x 全网格 100% 盈利高原）、跨周期 `4H+1H` 微观回踩 Maker 混合执行、**15m 震荡区间冻结价值区边缘双边被动 Maker 限价均值回归（`maker_reversal`）**、双腿真实摩擦 8H 资金费率套利（`funding_carry_8h`）及 **BTC+ETH 因果反波动率趋势套利自适应核心（`MULTI/4h/vol_adaptive_core`）**。
 - **`ts2.risk` & `ts2.audit` & `ts2.desk`（跨赛道风控网关、独立审计与本地模拟盘）**：
   - 周末复利无损跨资产对齐、5% 对角收缩协方差 6 种资金配置器（`hrp` / `inverse_vol` / `risk_parity` / `equal` / `mean_variance` / `kelly`）与 `RiskGuard` 硬风控网关；
-  - Newey-West HAC、任意相关 Benjamini-Yekutieli FDR、PSR/DSR、CSCV PBO 过拟合概率与独立 `verify --replica` / `doctor` 全局防篡改自检；
-  - 本地离线整手模拟盘（含 `IC`/`IM` 期指整手空头时点因果核算、`paper-mark` 股票+期指日常联合盯市估值与 **`briefing` 双赛道一键时点因果简报工作台**）、零外链**净值+水下回撤双 SVG** 暗色 HTML 研究门户及 GitHub Actions 离线契约 CI。
+  - Newey-West HAC、任意相关 Benjamini-Yekutieli FDR、PSR/DSR、CSCV PBO 过拟合概率、**Carino 四因子水下回撤正交解剖与四大历史危机压力矩阵（`drawdown-anatomy`）** 及独立 `verify --replica` / `doctor` 全局防篡改自检；
+  - 本地离线整手模拟盘（含 `IC`/`IM` 期指整手空头时点因果核算、`paper-mark` 联合盯市、`paper-roll` 跨期逐日滚动回放与 `briefing` 双赛道一键因果简报）、**主/复现 SHA256 自动配对折叠 + 置顶旗舰记分卡 + 净值/水下回撤双 SVG** 暗色 HTML 研究门户及 GitHub Actions 离线契约 CI。
 
 ## 快速开始
 
@@ -39,6 +39,7 @@ python -m ts2.cli neutral-enhance
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-mtf-exec
+python -m ts2.cli intraday-15m-maker
 
 # 本地离线模拟盘：单点整手调仓 + 联合盯市 + 多期连续逐日滚动对账回放 + 双赛道联合简报
 python -m ts2.cli paper-init paper_desk/dual_2000w --preset ts2_all4_dual_hedged_ic_im --capital 20000000
@@ -47,8 +48,9 @@ python -m ts2.cli paper-mark paper_desk/dual_2000w --date 2026-09-30
 python -m ts2.cli paper-roll paper_desk/ts2_2026_walkforward_2000w --start 2026-01-01 --end 2026-09-30 --capital 20000000
 python -m ts2.cli briefing --date 2026-09-30
 
-# 跨资产组合风控网关与离线研究总门户
+# 跨资产组合风控网关、Carino 四因子回撤解剖与离线研究总门户
 python -m ts2.cli portfolio-gate --equities-exp experiments/<EQ_UUID> --intraday-exp experiments/<IN_UUID>
+python -m ts2.cli drawdown-anatomy --equities-exp experiments/<EQ_UUID> --intraday-exp experiments/<IN_UUID> --gate-exp experiments/<GATE_UUID>
 python -m ts2.cli portal
 ```
 

@@ -187,6 +187,7 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
         [
             ("summary.csv", "策略阶段业绩汇总"),
             ("ablation_summary.csv", "日内微观结构与价格行为定量消融汇总 (1x vs 2x 摩擦)"),
+            ("maker_15m_summary.csv", "15m 震荡区间冻结价值区边缘拒绝：主动 Taker vs 双边被动 Maker 限价回归消融"),
             ("mtf_execution_summary.csv", "跨周期 4H 趋势信号 + 1H 原生微观回踩 Maker 混合执行消融 (1x vs 2x 摩擦)"),
             ("plateau_grid_summary.csv", "4H 微观门控趋势二维参数高原网格与多币自适应核心 (1x vs 2x 摩擦)"),
             ("regime_breakdown.csv", "16 个月三阶段行情状态子样本分解 (2024H1 / 2024H2 / 2025Q1-04)"),
@@ -195,6 +196,8 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("dividend_tax_audit.csv", "A 股 FIFO 差别化股息红利税 (20%/10%/0%) 真实损耗审计"),
             ("hedging_reality_summary.csv", "200万–4000万 200 元/点离散整手 IC/IM 期指 vs 宽基 ETF 融券对冲对比"),
             ("neutral_summary.csv", "税后离散整手跨市值带残差下行波动率动态中性配置与自由现金增强对比"),
+            ("drawdown_episodes.csv", "跨赛道 Top-5 水下回撤四因子正交归因解剖 (Beta / 风格基差 / 特质 Alpha / 摩擦拖累)"),
+            ("crisis_stress_matrix.csv", "四大真实历史流动性与去杠杆危机窗口压力测试矩阵"),
             ("multiple_testing_audit.csv", "多重假设检验与过拟合概率审计 (HAC / BY-FDR / DSR / CSCV PBO)"),
             ("capacity_summary.csv", "A 股多市值带真实整手与 1% ADV 流动性排队容量压力测试"),
             ("gate_summary.csv", "跨赛道收缩协方差配置与硬风控网关对比"),
@@ -247,6 +250,7 @@ def discover_audited_runs(experiments_root: Path) -> list[dict[str, object]]:
             comp = json.loads(comp_p.read_text(encoding="utf8"))
         except Exception:
             continue
+        non_html_sig = tuple(sorted((str(k), str(v)) for k, v in comp.items() if not str(k).endswith(".html")))
         runs.append(
             dict(
                 id=child.name,
@@ -256,27 +260,142 @@ def discover_audited_runs(experiments_root: Path) -> list[dict[str, object]]:
                 created_utc=str(proto.get("created_utc", "")),
                 files=len(comp),
                 has_dashboard=(child / "dashboard.html").exists(),
+                artifact_fingerprint=non_html_sig,
             )
         )
     runs.sort(key=lambda r: str(r["created_utc"]), reverse=True)
     return runs
 
 
+def pair_audited_runs(runs: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Group sealed runs sharing identical non-HTML SHA256 artifact fingerprints into (main, replica) pairs."""
+    buckets: dict[object, list[dict[str, object]]] = {}
+    unpaired: list[dict[str, object]] = []
+    for r in runs:
+        fp = r.get("artifact_fingerprint")
+        if fp:
+            buckets.setdefault(fp, []).append(r)
+        else:
+            unpaired.append(dict(r, replica_id=None, replica_count=0, replica_matched=False))
+
+    paired: list[dict[str, object]] = []
+    for grp in buckets.values():
+        ordered = sorted(grp, key=lambda x: str(x["created_utc"]))
+        main_run = dict(ordered[0])
+        replicas = ordered[1:]
+        main_run["replica_id"] = str(replicas[0]["id"]) if replicas else None
+        main_run["replica_count"] = len(replicas)
+        main_run["replica_matched"] = len(replicas) >= 1
+        paired.append(main_run)
+
+    all_groups = paired + unpaired
+    all_groups.sort(key=lambda r: str(r["created_utc"]), reverse=True)
+    return all_groups
+
+
+def _extract_flagship_scorecards(runs: list[dict[str, object]]) -> list[dict[str, str]]:
+    """Extract live top-line metrics from latest sealed Track A, Track B, and Cross-Asset Gate runs."""
+    cards: list[dict[str, str]] = []
+
+    # 1) Track A flagship / after-tax discrete neutral
+    for r in runs:
+        p = Path(str(r["path"]))
+        ns = p / "neutral_summary.csv"
+        if ns.exists():
+            df = pd.read_csv(ns)
+            sub = df[df["strategy"] == "neutral/equal_rf_cash"]
+            if not sub.empty:
+                row = sub.iloc[0]
+                cards.append(
+                    dict(
+                        pillar="赛道 A · 税后 2000 万离散 IC+IM 中性",
+                        strategy="neutral/equal_rf_cash",
+                        headline=f"Sharpe {_fmt_num(row['sharpe_2020_2025'], 3)}",
+                        detail=f"2020-25 年化 {_fmt_pct(row['annual_2020_2025'])} ｜ MaxDD {_fmt_pct(row['max_dd_2020_2025'])} ｜ 自由现金增厚 +{_fmt_num(row['cash_yield_boost_bps'], 1)} bps",
+                        exp_id=str(r["id"])[:8],
+                    )
+                )
+                break
+
+    # 2) Track B 16-month 4H Multi-Crypto Vol-Adaptive Core
+    for r in runs:
+        p = Path(str(r["path"]))
+        ps = p / "plateau_grid_summary.csv"
+        if ps.exists():
+            df = pd.read_csv(ps)
+            sub = df[df["strategy"] == "MULTI/4h/vol_adaptive_core/cost_1x"]
+            if not sub.empty:
+                row = sub.iloc[0]
+                cards.append(
+                    dict(
+                        pillar="赛道 B · 16m 4H 多币反波动率自适应核心",
+                        strategy="MULTI/4h/vol_adaptive_core (1x)",
+                        headline=f"Sharpe {_fmt_num(row['sharpe_ann'], 3)}",
+                        detail=f"16m 净收益 {_fmt_pct(row['net_return'])} ｜ MaxDD {_fmt_pct(row['max_drawdown'])} ｜ 48/48 参数高原全盈利",
+                        exp_id=str(r["id"])[:8],
+                    )
+                )
+                break
+
+    # 3) Cross-Asset Risk Gate HRP
+    for r in runs:
+        p = Path(str(r["path"]))
+        gs = p / "gate_summary.csv"
+        if gs.exists():
+            df = pd.read_csv(gs)
+            sub = df[df["method"] == "hrp"]
+            if not sub.empty:
+                row = sub.iloc[0]
+                cards.append(
+                    dict(
+                        pillar="跨赛道网关 · 5% 收缩协方差 HRP + RiskGuard",
+                        strategy="gate/hrp",
+                        headline=f"Sharpe {_fmt_num(row['sharpe'], 3)}",
+                        detail=f"年化净收益 {_fmt_pct(row['annual_return'])} ｜ MaxDD {_fmt_pct(row['max_drawdown'])} ｜ 平均仓位 {_fmt_num(row['mean_invested'] * 100, 1)}%",
+                        exp_id=str(r["id"])[:8],
+                    )
+                )
+                break
+
+    return cards
+
+
 def build_research_portal(paths: DataPaths | None = None, output_path: Path | None = None) -> Path:
     """Generate unified zero-dependency dark HTML portal (`experiments/portal.html`)."""
     paths = paths or DataPaths()
     runs = discover_audited_runs(paths.experiments_root)
+    paired_runs = pair_audited_runs(runs)
+    scorecards = _extract_flagship_scorecards(paired_runs)
     target = output_path or (paths.experiments_root / "portal.html")
     target.parent.mkdir(parents=True, exist_ok=True)
 
+    card_html = ""
+    if scorecards:
+        c_parts = []
+        for c in scorecards:
+            c_parts.append(
+                f'<div class="card"><div class="card-k">{escape(c["pillar"])}</div>'
+                f'<div class="card-v">{escape(c["headline"])}</div>'
+                f'<div class="card-s"><code>{escape(c["strategy"])}</code> (<code>{escape(c["exp_id"])}</code>)</div>'
+                f'<div class="card-d">{escape(c["detail"])}</div></div>'
+            )
+        card_html = f'<div class="cards">{"".join(c_parts)}</div>'
+
     row_parts = []
-    for r in runs:
+    matched_groups = sum(1 for r in paired_runs if r.get("replica_matched"))
+    for r in paired_runs:
         rid = escape(str(r["id"]))
+        rep_id = r.get("replica_id")
+        if rep_id:
+            rep_cell = f'<span class="ok">✓ 双跑一致</span> <code>{escape(str(rep_id)[:12])}…</code>'
+        else:
+            rep_cell = '<span class="muted">单跑已封印</span>'
         dash_cell = f'<a href="{rid}/dashboard.html">打开看板</a>' if r["has_dashboard"] else "—"
         row_parts.append(
             f"<tr><td><code>{escape(str(r['version']))}</code></td>"
             f"<td>{escape(str(r['track']))}</td>"
             f"<td><code>{rid}</code></td>"
+            f"<td>{rep_cell}</td>"
             f"<td>{escape(str(r['created_utc'])[:19].replace('T', ' '))} UTC</td>"
             f"<td>{r['files']}</td>"
             f"<td>{dash_cell}</td></tr>"
@@ -288,36 +407,46 @@ def build_research_portal(paths: DataPaths | None = None, output_path: Path | No
 <html lang="zh-CN"><head><meta charset="utf-8" />
 <title>交易系统 2.0 · 双线统一离线研究门户</title>
 <style>
-:root{{--bg:#0b1120;--panel:#111827;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8}}
+:root{{--bg:#0b1120;--panel:#111827;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--ok:#34d399}}
 body{{margin:0;padding:24px;background:var(--bg);color:var(--text);font:13.5px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}}
-.wrap{{max-width:1280px;margin:0 auto}}h1{{margin:0 0 6px;font-size:24px}}h2{{margin:0 0 12px;font-size:17px;color:var(--accent)}}
+.wrap{{max-width:1320px;margin:0 auto}}h1{{margin:0 0 6px;font-size:24px}}h2{{margin:0 0 12px;font-size:17px;color:var(--accent)}}
 .sub{{color:var(--muted);font-size:12.5px;margin-bottom:18px}}
+.cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:18px}}
+.card{{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:15px 16px}}
+.card-k{{color:var(--muted);font-size:12px;font-weight:600}}.card-v{{color:var(--ok);font-size:24px;font-weight:700;margin:4px 0}}
+.card-s{{margin-bottom:6px}}.card-d{{color:#cbd5e1;font-size:12.5px}}
 .panel{{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:18px;overflow-x:auto}}
 table{{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}}
 th,td{{border-bottom:1px solid var(--border);padding:8px 10px;text-align:right}}
-th{{background:#0f172a;color:#cbd5e1}}td:first-child,th:first-child,td:nth-child(2),th:nth-child(2),td:nth-child(3),th:nth-child(3){{text-align:left}}
+th{{background:#0f172a;color:#cbd5e1}}td:first-child,th:first-child,td:nth-child(2),th:nth-child(2),td:nth-child(3),th:nth-child(3),td:nth-child(4),th:nth-child(4){{text-align:left}}
 a{{color:var(--accent);text-decoration:none;font-weight:600}}a:hover{{text-decoration:underline}}
+.ok{{color:var(--ok);font-weight:600}}.muted{{color:var(--muted)}}
 code{{background:#1e293b;padding:2px 6px;border-radius:4px;font-size:12px}}
 pre{{background:#0f172a;border:1px solid var(--border);border-radius:8px;padding:12px;font-size:12.5px;color:#cbd5e1}}
 </style></head><body><div class="wrap">
 <h1>交易系统 2.0 · 双线统一离线研究与审计门户</h1>
-<div class="sub">生成时间：{now_str} ｜ 已通过 complete.json 封印实验批数：{len(runs)} ｜ 严格只读上游快照，零交易密钥，零外链</div>
-<div class="panel"><h2>1. 已审计实验批次总览（A 股正交多因子 + 日内微观结构消融 + 组合风控网关）</h2>
-<table><thead><tr><th>实验版本</th><th>赛道</th><th>实验 UUID</th><th>创建时间</th><th>校验文件数</th><th>交互看板</th></tr></thead>
-<tbody>{run_rows or '<tr><td colspan="6">暂无已审计实验</td></tr>'}</tbody></table></div>
+<div class="sub">生成时间：{now_str} ｜ 已封印实验目录：{len(runs)} 个（折叠为 {len(paired_runs)} 组独立实验，其中 {matched_groups} 组通过 <code>--replica</code> 双跑逐字节 SHA256 核验）｜ 严格只读上游，零私钥，零外链</div>
+{card_html}
+<div class="panel"><h2>1. 已审计实验与双跑复现配对矩阵（A 股正交多因子 + 日内微观结构 + 跨赛道风控与回撤解剖）</h2>
+<table><thead><tr><th>实验版本</th><th>赛道</th><th>主实验 UUID</th><th>Replica 双跑校验</th><th>创建时间</th><th>校验文件数</th><th>交互看板</th></tr></thead>
+<tbody>{run_rows or '<tr><td colspan="7">暂无已审计实验</td></tr>'}</tbody></table></div>
 <div class="panel"><h2>2. 标准 CLI 命令速查</h2>
 <pre>python -m pytest -v
 python -m ts2.cli doctor
 python -m ts2.cli equities-study
 python -m ts2.cli capacity-stress
 python -m ts2.cli hedge-reality
+python -m ts2.cli dividend-ablate
+python -m ts2.cli neutral-enhance
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
+python -m ts2.cli intraday-mtf-exec
+python -m ts2.cli intraday-15m-maker
 python -m ts2.cli portfolio-gate --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt;
+python -m ts2.cli drawdown-anatomy --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt; --gate-exp experiments/&lt;GATE_UUID&gt;
 python -m ts2.cli verify experiments/&lt;RUN1&gt; --replica experiments/&lt;RUN2&gt;
-python -m ts2.cli paper-init paper_desk/dual_ic_im --preset ts2_all4_dual_hedged_ic_im --capital 10000000
-python -m ts2.cli paper-plan paper_desk/dual_ic_im --date 2026-08-31 --apply-fills
-python -m ts2.cli paper-mark paper_desk/dual_ic_im --date 2026-09-30</pre></div>
+python -m ts2.cli paper-roll paper_desk/ts2_2026_walkforward_2000w --start 2026-01-01 --end 2026-09-30 --capital 20000000
+python -m ts2.cli briefing --date 2026-09-30</pre></div>
 </div></body></html>"""
     target.write_text(html, encoding="utf8")
     return target

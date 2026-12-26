@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .audit.drawdown_anatomy import run_drawdown_anatomy_study
 from .audit.registry import ExperimentRun, save_json
 from .audit.stats import evaluate_matrix
 from .audit.verify import verify_experiment
@@ -39,6 +40,7 @@ from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_realit
 from .equities.neutral_allocator import run_neutral_enhancement_study
 from .equities.study import run_equities_study
 from .intraday.ablation import run_intraday_ablation
+from .intraday.maker_reversal import run_15m_maker_reversal_study
 from .intraday.mtf_exec import run_mtf_execution_study
 from .intraday.robustness import run_intraday_robustness_study
 from .risk.allocator import ALLOCATION_METHODS
@@ -297,9 +299,18 @@ def main(argv: list[str] | None = None) -> int:
     p_mtf.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_mtf.add_argument("--months", nargs="*", default=None)
 
+    p_m15 = sub.add_parser("intraday-15m-maker", help="Run 15m Frozen-VA boundary rejection Maker vs Taker reversal ablation")
+    p_m15.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
+    p_m15.add_argument("--months", nargs="*", default=["2025-01"])
+
     p_gt = sub.add_parser("portfolio-gate", help="Run Cross-Track Shrunk-Covariance & RiskGuard study")
     p_gt.add_argument("--equities-exp", type=Path, required=True)
     p_gt.add_argument("--intraday-exp", type=Path, default=None)
+
+    p_da = sub.add_parser("drawdown-anatomy", help="Run Cross-Track Top-5 Drawdown 4-Factor Carino Anatomy & Crisis Stress study")
+    p_da.add_argument("--equities-exp", type=Path, required=True)
+    p_da.add_argument("--intraday-exp", type=Path, default=None)
+    p_da.add_argument("--gate-exp", type=Path, default=None)
 
     p_vf = sub.add_parser("verify", help="Independently audit an experiment directory and optional replica")
     p_vf.add_argument("experiment_dir", type=Path)
@@ -395,8 +406,23 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "intraday-15m-maker":
+        months = tuple(args.months) if args.months else None
+        out = run_15m_maker_reversal_study(symbols=tuple(args.symbols), months=months)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "portfolio-gate":
         out = run_portfolio_gate_study(args.equities_exp, intraday_exp_dir=args.intraday_exp)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "drawdown-anatomy":
+        out = run_drawdown_anatomy_study(
+            args.equities_exp,
+            intraday_exp_dir=args.intraday_exp,
+            gate_exp_dir=args.gate_exp,
+        )
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))

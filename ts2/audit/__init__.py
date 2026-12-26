@@ -1,14 +1,24 @@
 """Immutable experiment registry, independent verification, and statistical inference."""
 
+from .drawdown_anatomy import (
+    CRISIS_WINDOWS,
+    decompose_drawdown_episodes,
+    evaluate_crisis_stress_windows,
+    run_drawdown_anatomy_study,
+)
 from .registry import ExperimentRun
 from .stats import ch3_regression, compute_vif_table, evaluate_matrix, hac_se
 from .verify import verify_experiment
 
 __all__ = [
+    "CRISIS_WINDOWS",
     "ExperimentRun",
     "ch3_regression",
     "compute_vif_table",
+    "decompose_drawdown_episodes",
+    "evaluate_crisis_stress_windows",
     "evaluate_matrix",
     "hac_se",
+    "run_drawdown_anatomy_study",
     "verify_experiment",
 ]

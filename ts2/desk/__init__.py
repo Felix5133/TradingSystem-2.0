@@ -12,7 +12,12 @@ from .paper import (
     preview_intraday_signal,
     run_paper_plan,
 )
-from .portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
+from .portal import (
+    build_experiment_dashboard,
+    build_research_portal,
+    discover_audited_runs,
+    pair_audited_runs,
+)
 from .walkforward import roll_paper_book_walkforward, simulate_paper_walkforward_frames
 
 __all__ = [
@@ -27,6 +32,7 @@ __all__ = [
     "init_paper_book",
     "load_paper_book",
     "mark_paper_book",
+    "pair_audited_runs",
     "plan_rebalance_from_sample",
     "preview_intraday_signal",
     "roll_paper_book_walkforward",
