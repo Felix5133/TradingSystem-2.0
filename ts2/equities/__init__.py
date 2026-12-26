@@ -44,10 +44,20 @@ from .neutral_allocator import (
 )
 from .ortho import cross_sectional_orthogonalize, group_pct_rank, orthogonalize_and_rank
 from .portfolio import allocate_industry_seats, build_targets, compute_entry_gap_flags
+from .structural_invariance import (
+    INVARIANCE_WINDOWS,
+    build_custom_pit_equity_panel,
+    build_r3_direct_filings_ttm,
+    load_csrc_pit_sector,
+    load_r3_direct_filings_ttm,
+    map_csrc_code_to_group,
+    run_structural_invariance_study,
+)
 from .study import run_equities_study
 
 __all__ = [
     "EXEC_5M_ALGOS",
+    "INVARIANCE_WINDOWS",
     "TS2_RECIPES",
     "V27_EXPANSION_RECIPES",
     "allocate_industry_seats",
@@ -58,6 +68,8 @@ __all__ = [
     "audit_cross_sectional_rank_ic",
     "audit_fifo_dividend_withholding_tax",
     "audit_holdings",
+    "build_custom_pit_equity_panel",
+    "build_r3_direct_filings_ttm",
     "build_targets",
     "build_ts2_equity_panel",
     "calculate_fees",
@@ -73,6 +85,9 @@ __all__ = [
     "estimate_rolling_beta",
     "evaluate_5m_execution_algorithms_on_bars",
     "group_pct_rank",
+    "load_csrc_pit_sector",
+    "load_r3_direct_filings_ttm",
+    "map_csrc_code_to_group",
     "orthogonalize_and_rank",
     "replay",
     "replay_discrete_futures_hedged",
@@ -89,4 +104,5 @@ __all__ = [
     "run_factor_expansion_study",
     "run_hedging_reality_study",
     "run_neutral_enhancement_study",
+    "run_structural_invariance_study",
 ]

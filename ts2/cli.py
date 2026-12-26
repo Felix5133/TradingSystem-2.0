@@ -40,6 +40,7 @@ from .equities.factor_expansion import run_factor_expansion_study
 from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_reality_study
 from .equities.intraday_exec_audit import DEFAULT_EXEC_AUDIT_CAPITAL, run_ashare_5m_execution_audit
 from .equities.neutral_allocator import run_neutral_enhancement_study
+from .equities.structural_invariance import run_structural_invariance_study
 from .equities.study import run_equities_study
 from .intraday.ablation import run_intraday_ablation
 from .intraday.maker_reversal import run_15m_maker_reversal_study
@@ -48,6 +49,7 @@ from .intraday.robustness import run_intraday_robustness_study
 from .intraday.ts_momentum import run_intraday_ts_momentum_study
 from .risk.allocator import ALLOCATION_METHODS
 from .risk.guard import replay_guarded_portfolio
+from .risk.production_gate import run_production_gate_study
 
 
 def _seal_dashboard(exp_dir: Path) -> Path:
@@ -227,6 +229,25 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
     r5_dir = paths.ashare_root / "r5_bars"
     r5_count = len(list(r5_dir.glob("*.csv"))) if r5_dir.exists() else 0
 
+    r3_fil_dir = paths.ashare_root / "r3_filings"
+    r3_filings_ok = False
+    if (r3_fil_dir / "manifest.json").exists() and (r3_fil_dir / "filings.parquet").exists():
+        r3_m = json.loads((r3_fil_dir / "manifest.json").read_bytes())
+        if sha256_file(r3_fil_dir / "filings.parquet") != r3_m["sha256"]:
+            raise ValueError("r3_filings/filings.parquet SHA256 mismatch")
+        r3_filings_ok = True
+
+    r3_sec_dir = paths.ashare_root / "r3_sector"
+    r3_sector_verified = 0
+    if (r3_sec_dir / "manifest.json").exists():
+        sec_m = json.loads((r3_sec_dir / "manifest.json").read_bytes())
+        for csv_p in sorted(r3_sec_dir.glob("*.csv")):
+            stem = csv_p.stem
+            if stem in sec_m.get("dates", {}):
+                if sha256_file(csv_p) != sec_m["dates"][stem]["sha256"]:
+                    raise ValueError(f"r3_sector snapshot SHA256 mismatch: {csv_p}")
+                r3_sector_verified += 1
+
     # 2) Verify all Binance Vision raw zip `.CHECKSUM` pairs
     binance_zips = sorted(paths.crypto_raw_root.glob("*.zip"))
     for zp in binance_zips:
@@ -263,6 +284,8 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
         "broad_etfs_verified": len(etf_map),
         "cash_dividend_events_verified": len(div_df),
         "r5_5m_bar_files_verified": r5_count,
+        "r3_filings_verified": r3_filings_ok,
+        "r3_sector_snapshots_verified": r3_sector_verified,
         "ch3_months_verified": len(ch3_df),
         "industry_rows_verified": len(ind_df),
         "binance_raw_zips_verified": len(binance_zips),
@@ -291,6 +314,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p_e5 = sub.add_parser("ashare-5m-exec", help="Run A-share 2026 T+1 rebalance-day 5m intraday order-splitting slippage audit")
     p_e5.add_argument("--capital", type=float, default=DEFAULT_EXEC_AUDIT_CAPITAL)
+
+    p_si = sub.add_parser("structural-invariance", help="Run A-share 2x2 filing-source x CSRC/SW sector structural invariance audit")
+    p_si.add_argument("--capital", type=float, default=20_000_000.0)
 
     p_ne = sub.add_parser("neutral-enhance", help="Run after-tax discrete IC/IM dynamic band residual-downvol & RF cash study")
     p_ne.add_argument("--capital", type=float, default=20_000_000.0)
@@ -321,6 +347,12 @@ def main(argv: list[str] | None = None) -> int:
     p_gt = sub.add_parser("portfolio-gate", help="Run Cross-Track Shrunk-Covariance & RiskGuard study")
     p_gt.add_argument("--equities-exp", type=Path, required=True)
     p_gt.add_argument("--intraday-exp", type=Path, default=None)
+
+    p_pg = sub.add_parser("production-gate", help="Run Cross-Track Post-Tax Production Risk Gate & Block-Bootstrap Tail-Risk study")
+    p_pg.add_argument("--neutral-exp", type=Path, default=None)
+    p_pg.add_argument("--equities-exp", type=Path, default=None)
+    p_pg.add_argument("--robustness-exp", type=Path, default=None)
+    p_pg.add_argument("--n-boot", type=int, default=2000)
 
     p_da = sub.add_parser("drawdown-anatomy", help="Run Cross-Track Top-5 Drawdown 4-Factor Carino Anatomy & Crisis Stress study")
     p_da.add_argument("--equities-exp", type=Path, required=True)
@@ -400,6 +432,11 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "structural-invariance":
+        out = run_structural_invariance_study(capital=args.capital)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "neutral-enhance":
         out = run_neutral_enhancement_study(capital=args.capital)
         _seal_dashboard(out)
@@ -445,6 +482,16 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "portfolio-gate":
         out = run_portfolio_gate_study(args.equities_exp, intraday_exp_dir=args.intraday_exp)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "production-gate":
+        out = run_production_gate_study(
+            neutral_exp_dir=args.neutral_exp,
+            equities_exp_dir=args.equities_exp,
+            robustness_exp_dir=args.robustness_exp,
+            n_boot=args.n_boot,
+        )
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))

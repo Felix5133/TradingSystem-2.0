@@ -203,6 +203,11 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("crisis_stress_matrix.csv", "四大真实历史流动性与去杠杆危机窗口压力测试矩阵"),
             ("multiple_testing_audit.csv", "多重假设检验与过拟合概率审计 (HAC / BY-FDR / DSR / CSCV PBO)"),
             ("capacity_summary.csv", "A 股多市值带真实整手与 1% ADV 流动性排队容量压力测试"),
+            ("structural_invariance_summary.csv", "A 股跨财报源 (quarter vs r3_filings 直接现金流) × 跨行业体系 (申万 vs 证监会 CSRC) 2×2 税后结构稳健性汇总"),
+            ("cross_source_congruence.csv", "跨数据源与跨行业体系净值相关性、夏普留存率与入选持仓 Jaccard 重合度审计"),
+            ("production_gate_summary.csv", "跨赛道税后实盘口径袖套配置与硬风控网关汇总 (1x vs 2x 联合摩擦)"),
+            ("bootstrap_tail_risk.csv", "2,000 次环形区块自助 (Circular Block Bootstrap) VaR / CVaR / 溃疡指数与年度回撤越界概率"),
+            ("joint_friction_retention.csv", "跨赛道配置器 1x vs 2x 联合摩擦夏普留存率与年化拖累对比"),
             ("gate_summary.csv", "跨赛道收缩协方差配置与硬风控网关对比"),
         ],
         start=2,
@@ -340,25 +345,46 @@ def _extract_flagship_scorecards(runs: list[dict[str, object]]) -> list[dict[str
                 )
                 break
 
-    # 3) Cross-Asset Risk Gate HRP
+    # 3) Cross-Asset Post-Tax Production Gate (fallback to Phase-4 Gate HRP)
+    found_gate_card = False
     for r in runs:
         p = Path(str(r["path"]))
-        gs = p / "gate_summary.csv"
-        if gs.exists():
-            df = pd.read_csv(gs)
-            sub = df[df["method"] == "hrp"]
+        pgs = p / "production_gate_summary.csv"
+        if pgs.exists():
+            df = pd.read_csv(pgs)
+            sub = df[df["strategy"] == "prod_gate/hrp/cost_1x"]
             if not sub.empty:
                 row = sub.iloc[0]
                 cards.append(
                     dict(
-                        pillar="跨赛道网关 · 5% 收缩协方差 HRP + RiskGuard",
-                        strategy="gate/hrp",
+                        pillar="跨赛道税后实盘网关 · HRP + RiskGuard",
+                        strategy="prod_gate/hrp/cost_1x",
                         headline=f"Sharpe {_fmt_num(row['sharpe'], 3)}",
                         detail=f"年化净收益 {_fmt_pct(row['annual_return'])} ｜ MaxDD {_fmt_pct(row['max_drawdown'])} ｜ 平均仓位 {_fmt_num(row['mean_invested'] * 100, 1)}%",
                         exp_id=str(r["id"])[:8],
                     )
                 )
+                found_gate_card = True
                 break
+    if not found_gate_card:
+        for r in runs:
+            p = Path(str(r["path"]))
+            gs = p / "gate_summary.csv"
+            if gs.exists():
+                df = pd.read_csv(gs)
+                sub = df[df["method"] == "hrp"]
+                if not sub.empty:
+                    row = sub.iloc[0]
+                    cards.append(
+                        dict(
+                            pillar="跨赛道网关 · 5% 收缩协方差 HRP + RiskGuard",
+                            strategy="gate/hrp",
+                            headline=f"Sharpe {_fmt_num(row['sharpe'], 3)}",
+                            detail=f"年化净收益 {_fmt_pct(row['annual_return'])} ｜ MaxDD {_fmt_pct(row['max_drawdown'])} ｜ 平均仓位 {_fmt_num(row['mean_invested'] * 100, 1)}%",
+                            exp_id=str(r["id"])[:8],
+                        )
+                    )
+                    break
 
     return cards
 
@@ -440,11 +466,16 @@ python -m ts2.cli equities-study
 python -m ts2.cli capacity-stress
 python -m ts2.cli hedge-reality
 python -m ts2.cli dividend-ablate
+python -m ts2.cli factor-expand
+python -m ts2.cli ashare-5m-exec
+python -m ts2.cli structural-invariance
 python -m ts2.cli neutral-enhance
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
+python -m ts2.cli intraday-ts-momentum
+python -m ts2.cli production-gate
 python -m ts2.cli portfolio-gate --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt;
 python -m ts2.cli drawdown-anatomy --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt; --gate-exp experiments/&lt;GATE_UUID&gt;
 python -m ts2.cli verify experiments/&lt;RUN1&gt; --replica experiments/&lt;RUN2&gt;
