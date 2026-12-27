@@ -214,6 +214,11 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("factor_decay_horizons.csv", "A 股一梯队核心因子与合成总分多持有期 (1m/2m/3m/6m) RankIC 衰减与 HAC 审计"),
             ("factor_ic_by_year.csv", "A 股单因子与合成总分逐自然年 (2020–2026) 1m RankIC 与多空分位收益矩阵"),
             ("turnover_frontier_summary.csv", "A 股 9 组持仓宽度×留仓迟滞税后换手-成本帕累托前沿 (1x/2x/3x 摩擦)"),
+            ("strategy_regime_matrix.csv", "A 股因果宏观/风格/波动率状态机条件绩效矩阵 (2020–2025 vs 2026.01–09)"),
+            ("ch3_style_decoupling.csv", "CH-3 冻结主样本暴露与 2026 风格脱钩/纯 Alpha 加法归因拆解"),
+            ("factor_regime_ic.csv", "核心单因子与总分跨宏观趋势及 CH-3 风格象限条件 1m RankIC 矩阵"),
+            ("joint_stress_matrix.csv", "跨赛道相关性归 1 与同步尾部危机压力测试矩阵 (裸组合 vs RiskGuard)"),
+            ("guard_protection_delta.csv", "RiskGuard 硬风控网关在极端相关性危机下的回撤与 CVaR 削减增益"),
             ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
             ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
             ("production_gate_summary.csv", "跨赛道税后实盘口径袖套配置与硬风控网关汇总 (1x vs 2x 联合摩擦)"),
@@ -590,6 +595,7 @@ python -m ts2.cli st-delist-audit
 python -m ts2.cli quote-reconcile-audit
 python -m ts2.cli factor-decay-audit
 python -m ts2.cli turnover-frontier
+python -m ts2.cli regime-diagnostics
 python -m ts2.cli neutral-enhance
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
@@ -598,6 +604,7 @@ python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum
 python -m ts2.cli production-gate
+python -m ts2.cli joint-stress-audit
 python -m ts2.cli portfolio-gate --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt;
 python -m ts2.cli drawdown-anatomy --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt; --gate-exp experiments/&lt;GATE_UUID&gt;
 python -m ts2.cli verify experiments/&lt;RUN1&gt; --replica experiments/&lt;RUN2&gt;

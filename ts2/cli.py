@@ -47,6 +47,7 @@ from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_realit
 from .equities.intraday_exec_audit import DEFAULT_EXEC_AUDIT_CAPITAL, run_ashare_5m_execution_audit
 from .equities.neutral_allocator import run_neutral_enhancement_study
 from .equities.quote_reconcile import run_quote_reconcile_audit_study
+from .equities.regime_diagnostics import run_regime_diagnostics_study
 from .equities.st_delist_audit import run_st_delist_audit_study
 from .equities.structural_invariance import run_structural_invariance_study
 from .equities.study import run_equities_study
@@ -59,6 +60,7 @@ from .intraday.robustness import run_intraday_robustness_study
 from .intraday.ts_momentum import run_intraday_ts_momentum_study
 from .risk.allocator import ALLOCATION_METHODS
 from .risk.guard import replay_guarded_portfolio
+from .risk.joint_stress import run_joint_stress_audit_study
 from .risk.production_gate import run_production_gate_study
 
 
@@ -384,6 +386,10 @@ def main(argv: list[str] | None = None) -> int:
     p_tf = sub.add_parser("turnover-frontier", help="Run A-share 9-config after-tax turnover-cost Pareto frontier audit")
     p_tf.add_argument("--capital", type=float, default=20_000_000.0)
 
+    p_rd = sub.add_parser("regime-diagnostics", help="Run A-share causal macro/style regime & 2026 CH-3 decoupling audit")
+    p_rd.add_argument("--equities-exp", type=Path, default=None)
+    p_rd.add_argument("--neutral-exp", type=Path, default=None)
+
     p_ne = sub.add_parser("neutral-enhance", help="Run after-tax discrete IC/IM dynamic band residual-downvol & RF cash study")
     p_ne.add_argument("--capital", type=float, default=20_000_000.0)
 
@@ -423,6 +429,11 @@ def main(argv: list[str] | None = None) -> int:
     p_pg.add_argument("--equities-exp", type=Path, default=None)
     p_pg.add_argument("--robustness-exp", type=Path, default=None)
     p_pg.add_argument("--n-boot", type=int, default=2000)
+
+    p_js = sub.add_parser("joint-stress-audit", help="Run Cross-Track correlation->1 & tail-sync stress audit for RiskGuard")
+    p_js.add_argument("--neutral-exp", type=Path, default=None)
+    p_js.add_argument("--equities-exp", type=Path, default=None)
+    p_js.add_argument("--robustness-exp", type=Path, default=None)
 
     p_da = sub.add_parser("drawdown-anatomy", help="Run Cross-Track Top-5 Drawdown 4-Factor Carino Anatomy & Crisis Stress study")
     p_da.add_argument("--equities-exp", type=Path, required=True)
@@ -546,6 +557,14 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "regime-diagnostics":
+        out = run_regime_diagnostics_study(
+            equities_exp_dir=args.equities_exp,
+            neutral_exp_dir=args.neutral_exp,
+        )
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "neutral-enhance":
         out = run_neutral_enhancement_study(capital=args.capital)
         _seal_dashboard(out)
@@ -606,6 +625,15 @@ def main(argv: list[str] | None = None) -> int:
             equities_exp_dir=args.equities_exp,
             robustness_exp_dir=args.robustness_exp,
             n_boot=args.n_boot,
+        )
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "joint-stress-audit":
+        out = run_joint_stress_audit_study(
+            neutral_exp_dir=args.neutral_exp,
+            equities_exp_dir=args.equities_exp,
+            robustness_exp_dir=args.robustness_exp,
         )
         _seal_dashboard(out)
         build_research_portal()

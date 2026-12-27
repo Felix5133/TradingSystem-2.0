@@ -379,6 +379,50 @@ def generate_cross_track_briefing(
                     )
             break
 
+    for r in discovered_runs:
+        if r["track"] == "equities_regime_diagnostics_2_13":
+            p_rd = Path(str(r["path"]))
+            if (p_rd / "ch3_style_decoupling.csv").exists():
+                cd = pd.read_csv(verify_experiment_file(p_rd, "ch3_style_decoupling.csv"))
+                sub_cd = cd[(cd["strategy"] == "neutral/equal_rf_cash") & (cd["window"] == "2026_01_09")]
+                if sub_cd.empty:
+                    sub_cd = cd[(cd["strategy"] == "combo/all4_long") & (cd["window"] == "2026_01_09")]
+                if not sub_cd.empty:
+                    row_cd = sub_cd.iloc[0]
+                    style_m = float(row_cd["smb_contrib_m"]) + float(row_cd["vmg_contrib_m"])
+                    res_ann = float(row_cd["residual_alpha_ann"])
+                    audit_badges.append(
+                        dict(
+                            label="A 股因果状态机与 2026 CH-3 风格脱钩归因 (v2.13)",
+                            experiment_id=str(r["id"]),
+                            summary=f"`{row_cd['strategy']}` 2026.01–09 月均 SMB+VMG 贡献 `{style_m * 100:+.2f}%`，冻结主样本残差年化 Alpha `{res_ann * 100:+.2f}%`",
+                        )
+                    )
+            break
+
+    for r in discovered_runs:
+        if r["track"] == "cross_track_corr_stress_2_13":
+            p_js = Path(str(r["path"]))
+            if (p_js / "guard_protection_delta.csv").exists():
+                gd = pd.read_csv(verify_experiment_file(p_js, "guard_protection_delta.csv"))
+                s_vol = gd[(gd["method"] == "hrp") & (gd["scenario"] == "vol_spike_2x_corr_07")]
+                s_tail = gd[(gd["method"] == "hrp") & (gd["scenario"] == "tail_sync_crisis")]
+                if not s_vol.empty and not s_tail.empty:
+                    rv = s_vol.iloc[0]
+                    rt = s_tail.iloc[0]
+                    audit_badges.append(
+                        dict(
+                            label="跨赛道相关性归 1 与同步尾部压力审计 (v2.13)",
+                            experiment_id=str(r["id"]),
+                            summary=(
+                                f"`hrp` 在 `vol_spike_2x_corr_07` 回撤削减 `{float(rv['dd_reduction_bps']):+.0f}bps` "
+                                f"（受护 MaxDD `{float(rv['guarded_max_dd']) * 100:.2f}%`），"
+                                f"`tail_sync_crisis` 回撤削减 `{float(rt['dd_reduction_bps']):+.0f}bps`"
+                            ),
+                        )
+                    )
+            break
+
     report: dict[str, object] = dict(
         generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         deployable=DEPLOYABLE,
