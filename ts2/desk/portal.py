@@ -219,6 +219,7 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("factor_regime_ic.csv", "核心单因子与总分跨宏观趋势及 CH-3 风格象限条件 1m RankIC 矩阵"),
             ("joint_stress_matrix.csv", "跨赛道相关性归 1 与同步尾部危机压力测试矩阵 (裸组合 vs RiskGuard)"),
             ("guard_protection_delta.csv", "RiskGuard 硬风控网关在极端相关性危机下的回撤与 CVaR 削减增益"),
+            ("neutral_overlay_summary.csv", "A 股中性线 6 套严格因果风控叠层消融与 2026 回撤防御汇总 (含 15bps 切换摩擦)"),
             ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
             ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
             ("production_gate_summary.csv", "跨赛道税后实盘口径袖套配置与硬风控网关汇总 (1x vs 2x 联合摩擦)"),
@@ -550,6 +551,28 @@ def build_research_portal(paths: DataPaths | None = None, output_path: Path | No
         )
     paper_rows_html = "".join(pb_rows_parts)
 
+    board_banner_html = ""
+    b_json_p = paths.paper_root / "crypto_board" / "latest_board.json"
+    b_html_p = paths.paper_root / "crypto_board" / "latest_board.html"
+    if b_json_p.exists() and b_html_p.exists():
+        try:
+            bdoc = json.loads(b_json_p.read_text(encoding="utf8"))
+            b_items = []
+            for sym, sdoc in dict(bdoc.get("symbols") or {}).items():
+                cf = dict(sdoc.get("confluence") or {})
+                b_items.append(
+                    f"<code>{escape(str(sym))}</code>: <strong>{escape(str(cf.get('actionable_regime', '-')))}</strong> "
+                    f"({float(cf.get('confluence_score') or 0.0):+.3f})"
+                )
+            board_banner_html = (
+                '<div class="panel"><h2>赛道 B 15m/1h/4h 多周期只读微结构信号看板</h2>'
+                f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">'
+                f'<div>快照标签：<code>{escape(str(bdoc.get("board_tag", "latest")))}</code> ｜ {" ｜ ".join(b_items)}</div>'
+                f'<a href="../paper_desk/crypto_board/latest_board.html">打开多周期看盘看板</a></div></div>'
+            )
+        except Exception:
+            pass
+
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8" />
@@ -581,6 +604,7 @@ pre{{background:#0f172a;border:1px solid var(--border);border-radius:8px;padding
 <div class="panel"><h2>2. 本地离线模拟盘账本总览（赛道 A + 赛道 B + 跨赛道联合）</h2>
 <table><thead><tr><th>账本目录</th><th>赛道</th><th>预设 / 策略</th><th>最新日期</th><th>期末总权益</th><th>累计收益率</th><th>最大回撤</th><th>运营看板</th></tr></thead>
 <tbody>{paper_rows_html or '<tr><td colspan="8">暂无离线模拟盘账本</td></tr>'}</tbody></table></div>
+{board_banner_html}
 <div class="panel"><h2>3. 标准 CLI 命令速查</h2>
 <pre>python -m pytest -v
 python -m ts2.cli doctor
@@ -597,6 +621,7 @@ python -m ts2.cli factor-decay-audit
 python -m ts2.cli turnover-frontier
 python -m ts2.cli regime-diagnostics
 python -m ts2.cli neutral-enhance
+python -m ts2.cli neutral-overlay-audit
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-carry-stress
@@ -612,6 +637,7 @@ python -m ts2.cli paper-roll paper_desk/ts2_2026_walkforward_2000w --start 2026-
 python -m ts2.cli paper-report paper_desk/ts2_2026_walkforward_2000w
 python -m ts2.cli crypto-paper-roll paper_desk/ts2_crypto_16m_100k --capital 100000 --cost-mult 1.0
 python -m ts2.cli joint-paper-roll paper_desk/ts2_joint_hrp_2000w --method hrp --capital 20000000 --cost-mult 1.0
+python -m ts2.cli crypto-signal-board
 python -m ts2.cli briefing --date 2026-09-30</pre></div>
 </div></body></html>"""
     target.write_text(html, encoding="utf8")

@@ -42,6 +42,7 @@ python -m ts2.cli factor-decay-audit
 python -m ts2.cli turnover-frontier
 python -m ts2.cli regime-diagnostics
 python -m ts2.cli neutral-enhance
+python -m ts2.cli neutral-overlay-audit
 
 # 赛道 B：16 个月 4H/1D 微观结构消融 + 二维参数高原与多币核心 + 8H 套利压力审计 + 跨周期 4H+1H 微观回踩 Maker 混合执行
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
@@ -59,6 +60,7 @@ python -m ts2.cli paper-roll paper_desk/ts2_2026_walkforward_2000w --start 2026-
 python -m ts2.cli paper-report paper_desk/ts2_2026_walkforward_2000w
 python -m ts2.cli crypto-paper-roll paper_desk/ts2_crypto_16m_100k --capital 100000 --cost-mult 1.0
 python -m ts2.cli joint-paper-roll paper_desk/ts2_joint_hrp_2000w --method hrp --capital 20000000 --cost-mult 1.0
+python -m ts2.cli crypto-signal-board
 python -m ts2.cli briefing --date 2026-09-30
 
 # 跨资产组合风控网关、税后实盘风险网关、Carino 四因子回撤解剖与离线研究总门户

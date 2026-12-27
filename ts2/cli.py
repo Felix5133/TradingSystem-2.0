@@ -27,6 +27,7 @@ from .data.ashare import (
     verify_gap_archive_manifest,
 )
 from .desk.briefing import generate_cross_track_briefing
+from .desk.crypto_board import generate_crypto_signal_board
 from .desk.paper import (
     TS2_PAPER_PRESETS,
     init_paper_book,
@@ -46,6 +47,7 @@ from .equities.factor_expansion import run_factor_expansion_study
 from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_reality_study
 from .equities.intraday_exec_audit import DEFAULT_EXEC_AUDIT_CAPITAL, run_ashare_5m_execution_audit
 from .equities.neutral_allocator import run_neutral_enhancement_study
+from .equities.neutral_risk_overlay import run_neutral_overlay_audit_study
 from .equities.quote_reconcile import run_quote_reconcile_audit_study
 from .equities.regime_diagnostics import run_regime_diagnostics_study
 from .equities.st_delist_audit import run_st_delist_audit_study
@@ -393,6 +395,10 @@ def main(argv: list[str] | None = None) -> int:
     p_ne = sub.add_parser("neutral-enhance", help="Run after-tax discrete IC/IM dynamic band residual-downvol & RF cash study")
     p_ne.add_argument("--capital", type=float, default=20_000_000.0)
 
+    p_no = sub.add_parser("neutral-overlay-audit", help="Run A-share market-neutral 6-policy causal risk-overlay ablation study")
+    p_no.add_argument("--neutral-exp", type=Path, default=None)
+    p_no.add_argument("--equities-exp", type=Path, default=None)
+
     p_in = sub.add_parser("intraday-ablate", help="Run Track B intraday Price Action & Microstructure ablation")
     p_in.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_in.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
@@ -494,6 +500,12 @@ def main(argv: list[str] | None = None) -> int:
     p_ip.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
     p_ip.add_argument("--months", nargs="*", default=None)
 
+    p_csb = sub.add_parser("crypto-signal-board", help="Generate Track B 15m/1h/4h read-only microstructure signal board")
+    p_csb.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
+    p_csb.add_argument("--months", nargs="*", default=None)
+    p_csb.add_argument("--as-of-close-time", type=int, default=None)
+    p_csb.add_argument("--output-dir", type=Path, default=None)
+
     p_bf = sub.add_parser("briefing", help="Generate unified cross-track causal Markdown & JSON research/risk briefing")
     p_bf.add_argument("--date", default=None, help="A-share trading date (YYYY-MM-DD)")
     p_bf.add_argument("--book-dir", type=Path, default=None)
@@ -567,6 +579,14 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "neutral-enhance":
         out = run_neutral_enhancement_study(capital=args.capital)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "neutral-overlay-audit":
+        out = run_neutral_overlay_audit_study(
+            neutral_exp_dir=args.neutral_exp,
+            equities_exp_dir=args.equities_exp,
+        )
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
@@ -702,6 +722,17 @@ def main(argv: list[str] | None = None) -> int:
         m_tup = tuple(args.months) if args.months else None
         card = preview_intraday_signal(args.symbol, args.interval, months=m_tup)
         print(json.dumps(card, indent=2, ensure_ascii=False))
+    elif args.cmd == "crypto-signal-board":
+        m_tup = tuple(args.months) if args.months else None
+        jp, mp, hp, board = generate_crypto_signal_board(
+            symbols=tuple(args.symbols),
+            months=m_tup,
+            as_of_close_time=args.as_of_close_time,
+            output_dir=args.output_dir,
+        )
+        build_research_portal()
+        regimes = {s: str(d["confluence"]["actionable_regime"]) for s, d in dict(board["symbols"]).items()}
+        print(json.dumps({"json": str(jp), "markdown": str(mp), "html": str(hp), "regimes": regimes}, indent=2, ensure_ascii=False))
     elif args.cmd == "briefing":
         jp, mp, rep = generate_cross_track_briefing(
             as_of_equity_date=args.date,

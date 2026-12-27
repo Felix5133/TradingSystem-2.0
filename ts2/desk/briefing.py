@@ -423,6 +423,38 @@ def generate_cross_track_briefing(
                     )
             break
 
+    for r in discovered_runs:
+        if r["track"] == "equities_neutral_overlay_2_14":
+            p_no = Path(str(r["path"]))
+            if (p_no / "neutral_overlay_summary.csv").exists():
+                no_df = pd.read_csv(verify_experiment_file(p_no, "neutral_overlay_summary.csv"))
+                sub_26 = no_df[
+                    (no_df["base_sleeve"] == "neutral/equal_rf_cash")
+                    & (no_df["window"] == "2026_01_09")
+                    & (no_df["policy"] != "baseline_unmanaged")
+                ]
+                if not sub_26.empty:
+                    best_26 = sub_26.sort_values("dd_reduction_bps_vs_base", ascending=False).iloc[0]
+                    pol = str(best_26["policy"])
+                    sub_20 = no_df[
+                        (no_df["base_sleeve"] == "neutral/equal_rf_cash")
+                        & (no_df["window"] == "2020_2025")
+                        & (no_df["policy"] == pol)
+                    ]
+                    sr_ret = f"{float(sub_20.iloc[0]['sharpe_retention_vs_base']) * 100:.1f}%" if not sub_20.empty else "—"
+                    audit_badges.append(
+                        dict(
+                            label="A 股中性线因果风控叠层消融 (v2.14)",
+                            experiment_id=str(r["id"]),
+                            summary=(
+                                f"`{pol}` 在 2026.01–09 回撤削减 `{float(best_26['dd_reduction_bps_vs_base']):+.0f}bps`"
+                                f"（MaxDD `{float(best_26['max_drawdown']) * 100:.2f}%`），"
+                                f"2020–2025 夏普留存 `{sr_ret}`"
+                            ),
+                        )
+                    )
+            break
+
     report: dict[str, object] = dict(
         generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         deployable=DEPLOYABLE,
