@@ -77,6 +77,7 @@ _FINANCIAL_FIELDS = {
 
 CH3_FILENAME = "CH3_factors_monthly_202610.xlsx"
 CH3_EXPECTED_SHA256 = "57291f3702dae934c2564ced2da5837f4d4b64ac24a087a37a789eb4f21615c3"
+QLIB_ST_RANGE_EXPECTED_SHA256 = "00311e2dc7a49690da1aebe19bd0400df6b86575a088872de33bb3e66ff53dda"
 
 
 def sha256_file(path: Path) -> str:
@@ -579,3 +580,87 @@ def load_cash_dividends(paths: DataPaths) -> pd.DataFrame:
         .reset_index(drop=True)
     )
     return grouped
+
+
+def load_qlib_st_intervals(paths: DataPaths) -> pd.DataFrame:
+    """Load SHA256-verified Qlib ST risk-warning intervals from raw ZIP range archive (`gap_hf/st.zip.range`)."""
+    archive = paths.gap_hf_dir / "st.zip.range"
+    if not archive.exists():
+        raise FileNotFoundError(f"missing Qlib ST archive: {archive}")
+    payload = archive.read_bytes()
+    if sha256(payload).hexdigest() != QLIB_ST_RANGE_EXPECTED_SHA256:
+        raise ValueError(f"Qlib ST archive SHA256 mismatch: {archive}")
+
+    members: dict[str, bytes] = {}
+    buf = payload
+    while buf:
+        if buf[:4] != b"PK\x03\x04" or struct.unpack_from("<H", buf, 8)[0] != 8:
+            raise ValueError("unexpected zip member in Qlib ST archive")
+        crc, size, rawsize, n, extra = struct.unpack_from("<IIIHH", buf, 14)
+        name = buf[30 : 30 + n].decode()
+        offset = 30 + n + extra
+        raw = zlib.decompress(buf[offset : offset + size], -15)
+        if len(raw) != rawsize or zlib.crc32(raw) != crc or name in members:
+            raise ValueError("damaged member in Qlib ST archive")
+        members[name] = raw
+        buf = buf[offset + size :]
+
+    target = "cn_data/instruments/st.txt"
+    if target not in members:
+        raise ValueError(f"missing {target} inside Qlib ST archive")
+    df = pd.read_csv(
+        BytesIO(members[target]),
+        sep="\t",
+        names=["symbol", "start", "end"],
+        parse_dates=["start", "end"],
+    )
+    df["code"] = df["symbol"].astype(str).str[:6]
+    df["start"] = pd.to_datetime(df["start"]).dt.normalize().astype("datetime64[ns]")
+    df["end"] = pd.to_datetime(df["end"]).dt.normalize().astype("datetime64[ns]")
+    if df[["code", "start", "end"]].isna().any().any() or df["start"].gt(df["end"]).any():
+        raise ValueError("invalid Qlib ST membership intervals")
+    return df[["code", "start", "end"]].sort_values(["code", "start", "end"]).reset_index(drop=True)
+
+
+def load_baostock_st_daily(paths: DataPaths) -> pd.DataFrame:
+    """Load SHA256- and row-count-verified Baostock per-stock ST daily CSVs (`st/manifest.json`)."""
+    manifest_path = paths.st_dir / "manifest.json"
+    if not manifest_path.exists():
+        raise FileNotFoundError(f"missing Baostock ST manifest: {manifest_path}")
+    manifest = json.loads(manifest_path.read_bytes())
+    files_map: dict[str, dict[str, object]] = manifest.get("files", {})
+    if not files_map:
+        raise ValueError("empty Baostock ST manifest")
+
+    frames: list[pd.DataFrame] = []
+    for key, meta in sorted(files_map.items()):
+        code_6 = str(key).split(".")[-1]
+        fpath = paths.st_dir / f"{code_6}.csv"
+        if not fpath.exists():
+            raise FileNotFoundError(f"missing Baostock ST file: {fpath}")
+        if sha256_file(fpath) != str(meta["sha256"]):
+            raise ValueError(f"Baostock ST SHA256 mismatch: {fpath}")
+        df = pd.read_csv(fpath)
+        if len(df) != int(meta["rows"]):  # type: ignore[arg-type]
+            raise ValueError(f"Baostock ST row-count mismatch for {fpath}: {len(df)} != {meta['rows']}")
+        out = pd.DataFrame(
+            {
+                "date": pd.to_datetime(df["date"]).dt.normalize().astype("datetime64[ns]"),
+                "code": df["code"].astype(str).str.split(".").str[-1],
+                "open": pd.to_numeric(df["open"], errors="coerce").astype(float),
+                "close": pd.to_numeric(df["close"], errors="coerce").astype(float),
+                "amount": pd.to_numeric(df["amount"], errors="coerce").astype(float),
+                "pre_close": pd.to_numeric(df["preclose"], errors="coerce").astype(float),
+                "is_st": pd.to_numeric(df["isST"], errors="coerce").fillna(0).astype(int) == 1,
+                "tradable": pd.to_numeric(df["tradestatus"], errors="coerce").fillna(0).astype(int) == 1,
+            }
+        )
+        frames.append(out)
+
+    combined = pd.concat(frames, ignore_index=True)
+    combined = (
+        combined.sort_values(["date", "code"])
+        .drop_duplicates(["date", "code"], keep="last")
+        .reset_index(drop=True)
+    )
+    return combined

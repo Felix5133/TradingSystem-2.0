@@ -15,11 +15,13 @@ from .audit.stats import evaluate_matrix
 from .audit.verify import verify_experiment
 from .config import DEPLOYABLE, HOLDOUT_PROMOTED, DataPaths, INTRADAY_TF_PAIR
 from .data.ashare import (
+    load_baostock_st_daily,
     load_broad_etfs,
     load_cash_dividends,
     load_ch3_factors,
     load_indices,
     load_industry,
+    load_qlib_st_intervals,
     sha256_file,
     verify_experiment_file,
 )
@@ -40,9 +42,11 @@ from .equities.factor_expansion import run_factor_expansion_study
 from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_reality_study
 from .equities.intraday_exec_audit import DEFAULT_EXEC_AUDIT_CAPITAL, run_ashare_5m_execution_audit
 from .equities.neutral_allocator import run_neutral_enhancement_study
+from .equities.st_delist_audit import run_st_delist_audit_study
 from .equities.structural_invariance import run_structural_invariance_study
 from .equities.study import run_equities_study
 from .intraday.ablation import run_intraday_ablation
+from .intraday.carry_stress import run_intraday_carry_stress_study
 from .intraday.maker_reversal import run_15m_maker_reversal_study
 from .intraday.mtf_exec import run_mtf_execution_study
 from .intraday.robustness import run_intraday_robustness_study
@@ -248,6 +252,20 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
                     raise ValueError(f"r3_sector snapshot SHA256 mismatch: {csv_p}")
                 r3_sector_verified += 1
 
+    qlib_st_verified = 0
+    if (paths.gap_hf_dir / "st.zip.range").exists():
+        qlib_st_verified = len(load_qlib_st_intervals(paths))
+
+    baostock_st_verified = 0
+    if (paths.st_dir / "manifest.json").exists():
+        bs_manifest = json.loads((paths.st_dir / "manifest.json").read_bytes())
+        for key, meta in sorted(bs_manifest.get("files", {}).items()):
+            code_6 = str(key).split(".")[-1]
+            fpath = paths.st_dir / f"{code_6}.csv"
+            if not fpath.exists() or sha256_file(fpath) != str(meta["sha256"]):
+                raise ValueError(f"Baostock ST SHA256 mismatch: {fpath}")
+            baostock_st_verified += 1
+
     # 2) Verify all Binance Vision raw zip `.CHECKSUM` pairs
     binance_zips = sorted(paths.crypto_raw_root.glob("*.zip"))
     for zp in binance_zips:
@@ -286,6 +304,8 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
         "r5_5m_bar_files_verified": r5_count,
         "r3_filings_verified": r3_filings_ok,
         "r3_sector_snapshots_verified": r3_sector_verified,
+        "qlib_st_intervals_verified": qlib_st_verified,
+        "baostock_st_files_verified": baostock_st_verified,
         "ch3_months_verified": len(ch3_df),
         "industry_rows_verified": len(ind_df),
         "binance_raw_zips_verified": len(binance_zips),
@@ -318,6 +338,9 @@ def main(argv: list[str] | None = None) -> int:
     p_si = sub.add_parser("structural-invariance", help="Run A-share 2x2 filing-source x CSRC/SW sector structural invariance audit")
     p_si.add_argument("--capital", type=float, default=20_000_000.0)
 
+    p_st = sub.add_parser("st-delist-audit", help="Run A-share ST blindspot cross-audit & delisting writeoff stress study")
+    p_st.add_argument("--capital", type=float, default=20_000_000.0)
+
     p_ne = sub.add_parser("neutral-enhance", help="Run after-tax discrete IC/IM dynamic band residual-downvol & RF cash study")
     p_ne.add_argument("--capital", type=float, default=20_000_000.0)
 
@@ -331,6 +354,10 @@ def main(argv: list[str] | None = None) -> int:
     p_ir = sub.add_parser("intraday-robustness", help="Run 16m 4H parameter-plateau grid, regime breakdown & multi-crypto core")
     p_ir.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_ir.add_argument("--months", nargs="*", default=None)
+
+    p_cs = sub.add_parser("intraday-carry-stress", help="Run 16m 8H funding-rate carry plateau & basis/negative-rate/ADL stress audit")
+    p_cs.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
+    p_cs.add_argument("--months", nargs="*", default=None)
 
     p_mtf = sub.add_parser("intraday-mtf-exec", help="Run 16m 4H-Signal + 1H-Micro pullback Maker / Hybrid execution study")
     p_mtf.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
@@ -437,6 +464,11 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "st-delist-audit":
+        out = run_st_delist_audit_study(capital=args.capital)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "neutral-enhance":
         out = run_neutral_enhancement_study(capital=args.capital)
         _seal_dashboard(out)
@@ -459,6 +491,12 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "intraday-robustness":
         months = tuple(args.months) if args.months else None
         out = run_intraday_robustness_study(symbols=tuple(args.symbols), months=months)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "intraday-carry-stress":
+        months = tuple(args.months) if args.months else None
+        out = run_intraday_carry_stress_study(symbols=tuple(args.symbols), months=months)
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))

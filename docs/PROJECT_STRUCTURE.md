@@ -2,7 +2,7 @@
 
 本目录（`d:\交易系统2.0`）实现双赛道统一的深模块量化研究、回测审计与本地离线模拟盘系统 `ts2`，严格以只读方式消费上游 SHA256 校验归档数据，零外部网络依赖、零实盘私钥、全实验批次不可变登记与 `--replica` 双跑逐字节复现。
 
-## 1. 顶层目录布局（截至 v2.8）
+## 1. 顶层目录布局（截至 v2.9）
 
 ```text
 d:\交易系统2.0\
@@ -13,7 +13,7 @@ d:\交易系统2.0\
 ├── ts2/                              # 核心深模块源码包
 │   ├── __init__.py
 │   ├── config.py                     # 只读上游路径契约、交易摩擦常数与安全不变量 (DEPLOYABLE=False)
-│   ├── cli.py                        # 统一 25 子命令入口 (equities-study / capacity-stress / hedge-reality / dividend-ablate / factor-expand / ashare-5m-exec / structural-invariance / neutral-enhance / intraday-ablate / intraday-robustness / intraday-mtf-exec / intraday-15m-maker / intraday-ts-momentum / production-gate / portfolio-gate / drawdown-anatomy / verify / doctor / portal / paper-init / paper-plan / paper-mark / paper-roll / intraday-preview / briefing)
+│   ├── cli.py                        # 统一 27 子命令入口 (equities-study / capacity-stress / hedge-reality / dividend-ablate / factor-expand / ashare-5m-exec / structural-invariance / st-delist-audit / neutral-enhance / intraday-ablate / intraday-robustness / intraday-carry-stress / intraday-mtf-exec / intraday-15m-maker / intraday-ts-momentum / production-gate / portfolio-gate / drawdown-anatomy / verify / doctor / portal / paper-init / paper-plan / paper-mark / paper-roll / intraday-preview / briefing)
 │   ├── data/                         # 共享深模块 1：时点因果只读数据底座 (CausalStore)
 │   │   ├── ashare.py                 # A 股行情/完整 OHLCV/财报/股本/申万行业/三大指数/CH-3/三大宽基 ETF/现金分红双层 SHA256 加载
 │   │   ├── intraday.py               # Binance USD-M 多周期 K 线 (taker_buy_volume/count)、8h 费率 .CHECKSUM 加载与 1h->4h/1d 完备桶重采样
@@ -31,11 +31,13 @@ d:\交易系统2.0\
 │   │   ├── factor_expansion.py       # 二梯队储备因子 (净回购 f_no_dilution_ortho / VWAP 支撑 f_vwap_dev_ortho / 异常换手 f_abn_turn_ortho) RankIC HAC 与税后消融
 │   │   ├── intraday_exec_audit.py    # A 股 2026 T+1 调仓日内 5 分钟拆单算法 (Open / 早盘 TWAP / 全日 VWAP / 尾盘 TWAP) 滑点与参与率审计
 │   │   ├── structural_invariance.py  # 跨财报源 (quarter vs r3_filings 直接现金流) × 跨行业体系 (申万 vs 证监会 CSRC) 2×2 税后结构稳健性审计
+│   │   ├── st_delist_audit.py        # A 股 ST 三源盲区交叉核验 (主面板 vs Qlib vs Baostock) 与极端退市核销 (-50%/-80%/-100%) 压力审计
 │   │   └── neutral_allocator.py      # 税后离散整手跨市值带残差下行半波动率动态配权与滞后 CH-3 自由现金无风险计息增强
 │   ├── intraday/                     # 赛道 B：多品种日内/波段价格行为 + 微观结构单票聚合 + 15m/1h/4h/8h 多机制研究台
 │   │   ├── microstructure.py         # Al Brooks 5 周期/3 ATR 门控、零前视 Frozen VP、三层 CVD 背离、吸收/OFI/防撤单热力墙、期权 IV/RR25
 │   │   ├── aggregator.py             # 同源订单流单票聚合器 (Single-Vote Flow Aggregator) 与 23 维宏平均经验卡相似度
 │   │   ├── carry.py                  # 严格因果双腿真实摩擦 8h 资金费率套利引擎 (9/21 结算迟滞状态机，i 棒信号 i+1 棒成交)
+│   │   ├── carry_stress.py           # 16m 8H 资金费率套利二维迟滞×冷却期高原网格与极端基差/负费率/ADL 黑天鹅压力审计
 │   │   ├── trend.py                  # 无止盈封顶 4H 唐奇安趋势 + 吊灯移动止损 + 零前视微观结构门控引擎
 │   │   ├── mtf_exec.py               # 跨周期 4H 微观趋势信号 + 1H 原生被动回踩限价 Maker 与主动订单流防踏空混合执行引擎
 │   │   ├── maker_reversal.py         # 15m 震荡区间冻结价值区边缘拒绝 + 双边被动驻留 Maker 限价入场与冻结 POC 回归消融引擎
@@ -58,7 +60,7 @@ d:\交易系统2.0\
 │       ├── walkforward.py            # paper-roll 跨期连续整手调仓、期指换月损益现金结转与逐日联合盯市回放器
 │       ├── briefing.py               # 双赛道时点因果联合研究与风控简报生成器 (Markdown + JSON，零外链)
 │       └── portal.py                 # 双跑 SHA256 指纹自动折叠配对门户 (portal.html)、置顶旗舰记分卡与净值+水下回撤双 SVG 看板
-├── tests/                            # 40 项覆盖阶段 1–11 深模块外部契约与防前视不变性的自动化回归测试
+├── tests/                            # 45 项覆盖阶段 1–12 深模块外部契约与防前视不变性的自动化回归测试
 │   ├── test_phase1_data_and_audit.py
 │   ├── test_phase2_equities.py
 │   ├── test_phase3_intraday.py
@@ -69,7 +71,8 @@ d:\交易系统2.0\
 │   ├── test_phase8_v25_mtf_neutral_and_roll.py
 │   ├── test_phase9_v26_anatomy_maker_and_portal.py
 │   ├── test_phase10_v27_factors_5m_exec_and_tsmom.py
-│   └── test_phase11_v28_invariance_and_production_gate.py
+│   ├── test_phase11_v28_invariance_and_production_gate.py
+│   └── test_phase12_v29_st_carry_and_briefing.py
 ├── docs/                             # 因子蓝图、架构文档、技术规范与阶段审计日志
 │   ├── EFFECTIVE_FACTORS_AND_INDICATORS.md
 │   ├── ARCHITECTURE_2_0.md
@@ -86,10 +89,10 @@ d:\交易系统2.0\
 └── paper_desk/                       # [Git 忽略本地产物] 本地离线模拟盘账本、盯市历史与跨赛道联合简报
 ```
 
-## 2. 全套 25 项 CLI 命令速查
+## 2. 全套 27 项 CLI 命令速查
 
 ```powershell
-# 1. 运行全量 40 项单元与集成测试 / 全局只读上游 SHA256 与实验完整性自检
+# 1. 运行全量 45 项单元与集成测试 / 全局只读上游 SHA256 与实验完整性自检
 python -m pytest -v
 python -m ts2.cli doctor
 
@@ -101,11 +104,13 @@ python -m ts2.cli dividend-ablate
 python -m ts2.cli factor-expand
 python -m ts2.cli ashare-5m-exec
 python -m ts2.cli structural-invariance
+python -m ts2.cli st-delist-audit
 python -m ts2.cli neutral-enhance
 
-# 3. 赛道 B：多周期微观消融 / 4H 参数高原与多币核心 / 4H+1H 混合执行 / 15m 被动 Maker 回归 / 1H 滚动时序动量对照
+# 3. 赛道 B：多周期微观消融 / 4H 参数高原与多币核心 / 8H 套利压力审计 / 4H+1H 混合执行 / 15m 被动 Maker 回归 / 1H 滚动时序动量对照
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
+python -m ts2.cli intraday-carry-stress
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum

@@ -140,3 +140,11 @@ class DataPaths:
     @property
     def dividend_dir(self) -> Path:
         return self.ashare_root / "r6_dividend"
+
+    @property
+    def st_dir(self) -> Path:
+        return self.ashare_root / "st"
+
+    @property
+    def gap_hf_dir(self) -> Path:
+        return self.ashare_root / "gap_hf"

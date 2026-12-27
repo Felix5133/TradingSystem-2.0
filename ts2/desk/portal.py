@@ -205,6 +205,11 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("capacity_summary.csv", "A 股多市值带真实整手与 1% ADV 流动性排队容量压力测试"),
             ("structural_invariance_summary.csv", "A 股跨财报源 (quarter vs r3_filings 直接现金流) × 跨行业体系 (申万 vs 证监会 CSRC) 2×2 税后结构稳健性汇总"),
             ("cross_source_congruence.csv", "跨数据源与跨行业体系净值相关性、夏普留存率与入选持仓 Jaccard 重合度审计"),
+            ("st_source_cross_audit.csv", "A 股 ST 风险警示三源交叉核验汇总 (主面板 vs Qlib vs Baostock)"),
+            ("st_blindspot_codes.csv", "主面板 ST 标签漏标盲区个股清单"),
+            ("st_delist_stress_summary.csv", "四市值带与 2000 万税后中性组合 ST 屏蔽及极端退市核销 (-50%/-80%/-100%) 压力测试"),
+            ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
+            ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
             ("production_gate_summary.csv", "跨赛道税后实盘口径袖套配置与硬风控网关汇总 (1x vs 2x 联合摩擦)"),
             ("bootstrap_tail_risk.csv", "2,000 次环形区块自助 (Circular Block Bootstrap) VaR / CVaR / 溃疡指数与年度回撤越界概率"),
             ("joint_friction_retention.csv", "跨赛道配置器 1x vs 2x 联合摩擦夏普留存率与年化拖累对比"),
@@ -469,9 +474,11 @@ python -m ts2.cli dividend-ablate
 python -m ts2.cli factor-expand
 python -m ts2.cli ashare-5m-exec
 python -m ts2.cli structural-invariance
+python -m ts2.cli st-delist-audit
 python -m ts2.cli neutral-enhance
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
+python -m ts2.cli intraday-carry-stress
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum

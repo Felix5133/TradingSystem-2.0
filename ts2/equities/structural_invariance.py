@@ -537,7 +537,7 @@ def run_structural_invariance_study(
             )
             neu_rf_led, _ = apply_free_margin_cash_yield(neu_led, ds.ch3)
             neu_rf_led = neu_rf_led.copy()
-            neu_rf_led["returns"].iloc[0] = 0.0
+            neu_rf_led.iloc[0, neu_rf_led.columns.get_loc("returns")] = 0.0
             neu_rf_led["equity"] = float(capital) * (1.0 + neu_rf_led["returns"]).cumprod()
             neu_rf_led["drawdown"] = neu_rf_led["equity"] / neu_rf_led["equity"].cummax() - 1.0
             neu_rf_led["cash"] = neu_rf_led["cash"].clip(lower=0.0)

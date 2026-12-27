@@ -43,6 +43,8 @@
   - `intraday_exec_audit` 基于只读 `r5_bars`（469 份 2026 月初 T+1 执行日 5 分钟未复权 K 线，组合 SHA256 锁定），在 5% 单棒成交量上限与未成交结转约束下对比 `open_benchmark`、`twap_first_30m`、`vwap_full_day` 与 `twap_last_30m`，揭示月初调仓日内显著正漂移特征（买单宜开盘/早盘执行，卖单采用早盘 30m TWAP 或全日 VWAP 平均较开盘价增厚 `+6.18 bps` / `+12.89 bps`）。
 - **跨财报源与跨行业体系 2×2 税后结构稳健性审计（`ts2.equities.structural_invariance`）**：
   - 在 `2021-11-30..2026-08-31` 月末信号共同覆盖窗上，分别替换季报数据源（派生 `quarter.parquet` vs `r3_filings/filings.parquet` 直接现金流量表 `cash`/股东权益 `book`，严格保持一致的法定披露底线 `floor` 与 YTD→TTM 因果 formula）与行业分类体系（申万 20 组 vs 官方证监会 `r3_sector` 18 个均衡组，`J**` 统一映射为 `"金融"` 触发金融应计项豁免），全部 4 套变体 `VIF <= 1.483 < 1.5`，税后纯多头日收益相关性高达 `0.991–0.998`、夏普留存率 `95.8%–97.2%`，全部 8 条路径通过 `2021-12..2025-12` BY-FDR 校正（`q <= 0.044`）。
+- **A 股 ST 风险警示三源盲区与极端退市核销压力审计（`ts2.equities.st_delist_audit`）**：
+  - 只读 SHA256 校验接入 `gap_hf/st.zip.range`（1,241 条 Qlib ST 区间）与 `st/manifest.json`（206 份 Baostock 个股日线 CSV），交叉核验主面板漏标盲区（共 28 只 / 28 股-日）并验证 `union_st_hard_filter` 与年度最差持仓 `-50% / -80% / -100%` 核销冲击下的净值弹性。
 
 ## 3. 赛道 B（`ts2.intraday`）技术规范
 
@@ -53,7 +55,7 @@
    - `RR1 ∈ [1.0, 1.5]` **仅微调止损 SL**（严禁人为下压结构目标位 TP1，且调整后 SL 不得跨越入场价）；触及 `TP1` 平半仓（50%）并**保持原始结构止损位不变**，剩余半仓博取 `TP2`；
    - 被动驻留限价单（Resting Limit 入场及 `TP1/TP2/Frozen POC` 限价止盈）按被动 Maker 费率（`1x = 2.0 bps/边`）结算，主动突破单（Stop 入场）、止损出场与超时市价平仓按全额 Taker 费率+点差+滑点（`1x = 7.5 bps/边`，`2x = 15.0 bps/边`）结算；其中 `simulate_15m_va_maker_reversal`（`ts2.intraday.maker_reversal`）针对 15m 震荡区间（冻结价值区宽度 `>= 2.2 ATR` + 边缘拒绝 + 订单流衰竭门控）采用双边被动 Maker 限价入场与冻结 POC 止盈（同棒 SL/TP 冲突严格优先判止损），将 15m 总摩擦削减约 60% 并在 `ETHUSDT` 15m 上实现净收益转正（夏普 `1.845`）；
    - `simulate_4h_trend_micro` 与 `simulate_4h_signal_1h_micro_exec`（`ts2.intraday.mtf_exec`）：无固定止盈封顶的 4H 唐奇安 20 棒突破 + 3.2 ATR 吊灯棘轮移动止损引擎，支持零前视微观结构门控（经 12 组二维参数邻域验证为 1x/2x 全网格 100% 盈利高原）；并支持下沉至原生 `1H` K 线执行 `0.20 ATR` 被动回踩限价单（Maker `2.0 bps`）+ `1H` 单票主动订单流（`|flow_vote| >= 0.22`）防踏空追入混合撮合（实证节约 `27.4%–27.9%` 总摩擦，在 `ETHUSDT` 2x 恶劣摩擦下实现净收益与回撤双改善，而单边奔逸型 `BTCUSDT` 适用直接 4H Taker 执行以规避回踩逆向选择）；
-   - `simulate_funding_carry` 与 `blend_cross_symbol_vol_adaptive`：基于已结算 8h 资金费率 9/21 次结算快慢均值迟滞状态机，`i` 棒收盘出信号、`i+1` 棒建平仓（严格满足 `signal_time < entry_time`），双边扣除现货+永续双腿摩擦（1x = 15 bps/次，2x = 30 bps/次）；并支持基于滞后 15 日实现波动率与已结算费率水位的 BTC+ETH 因果反波动率趋势套利自适应核心组合（`MULTI/4h/vol_adaptive_core`）；
+   - `simulate_funding_carry` 与 `blend_cross_symbol_vol_adaptive`：基于已结算 8h 资金费率 9/21 次结算快慢均值迟滞状态机，`i` 棒收盘出信号、`i+1` 棒建平仓（严格满足 `signal_time < entry_time`），双边扣除现货+永续双腿摩擦（1x = 15 bps/次，2x = 30 bps/次）；并支持基于滞后 15 日实现波动率与已结算费率水位的 BTC+ETH 因果反波动率趋势套利自适应核心组合（`MULTI/4h/vol_adaptive_core`）；`simulate_funding_carry_stressed`（`ts2.intraday.carry_stress`）补充 36 组二维迟滞×冷却期高原网格及基差滑点（15/30 bps）、3x 负费率冲击与 50bps ADL 强减联合黑天鹅压力审计。
    - `simulate_1h_rolling_ts_momentum`（`ts2.intraday.ts_momentum`）：1H 过去 60 日（1440 棒）严格因果滚动经验分位数多尺度动量（12h/48h）与波动率突破（24h）引擎；16 个月实证表明 1H 高换手（165–300 笔）在真实 Taker 摩擦与震荡均值回归下无法产生稳健净超额（全族 `CSCV PBO = 0.600`），作为证伪对照正式留档，反向确证赛道 B 坚持低频 4H 唐奇安微观门控趋势的必要性。
 
 ## 4. 跨赛道风控网关（`ts2.risk`）、模拟盘联合盯市与全局自检（`ts2.cli doctor`）

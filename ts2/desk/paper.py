@@ -190,6 +190,11 @@ def plan_rebalance_from_sample(
         adv = float(amounts.get(code, np.nan))
         cap_ratio = notional / adv if np.isfinite(adv) and adv > 0 else np.nan
         cap_warn = "OVER_1PCT_ADV" if (np.isfinite(cap_ratio) and cap_ratio > 0.01) else "OK"
+        high_adv_share = bool(np.isfinite(cap_ratio) and cap_ratio > 0.005)
+        if is_sell:
+            exec_hint = "VWAP_FULL_DAY" if high_adv_share else "TWAP_FIRST_30M_OR_VWAP"
+        else:
+            exec_hint = "OPEN_PLUS_TWAP_30M" if high_adv_share else "OPEN_AUCTION_OR_FIRST_30M"
 
         if is_sell:
             est_sell_cash += notional - fee
@@ -216,6 +221,7 @@ def plan_rebalance_from_sample(
                 est_fees=round(fee, 2),
                 adv_share=round(cap_ratio, 5) if np.isfinite(cap_ratio) else np.nan,
                 capacity_check=cap_warn,
+                exec_hint=exec_hint,
                 score=round(sc_val, 4) if np.isfinite(sc_val) else np.nan,
             )
         )
@@ -662,6 +668,7 @@ def run_paper_plan(
         f"- 期货保证金预留现金：`{summary['margin_reserve_cash']:,.2f}` 元｜对冲指数参考：`{summary['hedge_index'] or '无'}`",
         f"- 委托汇总：共 `{summary['order_count']}` 笔（先卖 `{summary['sell_orders']}` 笔，后买 `{summary['buy_orders']}` 笔），预估总摩擦 `{summary['est_total_fees']:,.2f}` 元，超 1% ADV 容量警告 `{summary['capacity_warnings']}` 笔",
         f"- 调仓后预估现金余额：`{summary['projected_ending_cash']:,.2f}` 元",
+        "- 执行拆单指引（依据 v2.7 A 股 5m 高频执行审计）：买单优先开盘/早盘 30m 成交，卖单采用早盘 30m TWAP 或全日 VWAP 拆单以捕捉日内正漂移并降低冲击。",
     ]
     if hedge_legs:
         md_lines.extend(["", "## 股指期货空头对冲时点因果核算（200 元/点）", ""])

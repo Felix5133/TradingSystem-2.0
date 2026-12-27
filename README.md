@@ -36,11 +36,13 @@ python -m ts2.cli dividend-ablate
 python -m ts2.cli factor-expand
 python -m ts2.cli ashare-5m-exec
 python -m ts2.cli structural-invariance
+python -m ts2.cli st-delist-audit
 python -m ts2.cli neutral-enhance
 
-# 赛道 B：16 个月 4H/1D 微观结构消融 + 二维参数高原与多币核心 + 跨周期 4H+1H 微观回踩 Maker 混合执行
+# 赛道 B：16 个月 4H/1D 微观结构消融 + 二维参数高原与多币核心 + 8H 套利压力审计 + 跨周期 4H+1H 微观回踩 Maker 混合执行
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
+python -m ts2.cli intraday-carry-stress
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum

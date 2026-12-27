@@ -71,16 +71,30 @@ def build_briefing_markdown(report: dict[str, object]) -> str:
 
     gate_sec = report.get("cross_asset_risk_gate")
     if isinstance(gate_sec, dict):
+        gate_ver = str(gate_sec.get("gate_version", "portfolio_gate_v20"))
         lines.extend(
             [
                 "",
-                f"## 3. 跨赛道风控网关因果配置权重（实验 `{gate_sec['experiment_id']}`，截至 `{gate_sec['as_of_date']}`）",
+                f"## 3. 跨赛道风控网关因果配置权重（`{gate_ver}`，实验 `{gate_sec['experiment_id']}`，截至 `{gate_sec['as_of_date']}`）",
                 "",
                 f"- **HRP（层次风险平价）总投入仓位**：`{gate_sec['hrp_invested'] * 100:.1f}%`（现金保护留存 `{(1.0 - gate_sec['hrp_invested']) * 100:.1f}%`）",
             ]
         )
+        if gate_sec.get("boot_cvar99_daily") is not None:
+            lines.append(
+                f"- **2,000 次环形区块自助尾部风控**：99% 日 CVaR `{float(gate_sec['boot_cvar99_daily']) * 100:.2f}%`｜"
+                f"1 年亏损概率 `{float(gate_sec['boot_prob_loss_1y']) * 100:.2f}%`｜"
+                f"`>5%` 回撤概率 `{float(gate_sec['boot_prob_dd_gt_5pct']) * 100:.2f}%`｜"
+                f"2x 联合摩擦夏普留存 `{float(gate_sec['sharpe_retention_2x']) * 100:.1f}%`"
+            )
         for s_name, w_val in gate_sec["hrp_top_weights"]:
             lines.append(f"  - `{s_name}`：`{w_val * 100:.2f}%`")
+
+    badges = report.get("audit_badges")
+    if isinstance(badges, list) and badges:
+        lines.extend(["", "## 4. 系统稳健性与压力审计最新徽章", ""])
+        for b in badges:
+            lines.append(f"- **{b['label']}**（`{b['experiment_id'][:8]}`）：{b['summary']}")
 
     lines.append("")
     return "\n".join(lines)
@@ -200,26 +214,115 @@ def generate_cross_track_briefing(
             )
         )
 
-    # 3) Latest audited Cross-Asset Risk Gate weights
+    # 3) Latest audited Cross-Asset Risk Gate weights (prefer v2.8 production-gate, fallback to v2.0 portfolio-gate)
+    discovered_runs = discover_audited_runs(store.paths.experiments_root)
     eff_gate = gate_exp_dir
     if eff_gate is None:
-        for r in discover_audited_runs(store.paths.experiments_root):
-            if r["track"] == "portfolio_risk_gate_2_0":
-                eff_gate = Path(str(r["path"]))
+        for preferred_track in (
+            "cross_track_post_tax_production_risk_gate_2_8",
+            "portfolio_risk_gate_2_0",
+        ):
+            for r in discovered_runs:
+                if r["track"] == preferred_track:
+                    eff_gate = Path(str(r["path"]))
+                    break
+            if eff_gate is not None:
                 break
 
     gate_doc = None
-    if eff_gate is not None and (eff_gate / "weights_hrp.csv").exists():
-        w_hrp = pd.read_csv(verify_experiment_file(eff_gate, "weights_hrp.csv"), index_col=0)
+    if eff_gate is not None and (eff_gate / "weights_hrp_cost_1x.csv").exists():
+        w_hrp = pd.read_csv(verify_experiment_file(eff_gate, "weights_hrp_cost_1x.csv"), index_col=0)
         last_dt = str(w_hrp.index[-1])[:10]
         last_w = w_hrp.iloc[-1].sort_values(ascending=False)
         top_w = [(str(k), round(float(v), 4)) for k, v in last_w.items() if float(v) >= 0.01]
         gate_doc = dict(
+            gate_version="production_gate_v28",
             experiment_id=eff_gate.name,
             as_of_date=last_dt,
             hrp_invested=round(float(last_w.sum()), 4),
             hrp_top_weights=top_w,
         )
+        if (eff_gate / "bootstrap_tail_risk.csv").exists():
+            t_df = pd.read_csv(verify_experiment_file(eff_gate, "bootstrap_tail_risk.csv"))
+            sub_t = t_df[t_df["strategy"] == "prod_gate/hrp/cost_1x"]
+            if not sub_t.empty:
+                t_row = sub_t.iloc[0]
+                gate_doc["boot_cvar99_daily"] = round(float(t_row["daily_cvar99_loss"]), 5)
+                gate_doc["boot_prob_loss_1y"] = round(float(t_row["prob_annual_loss"]), 4)
+                gate_doc["boot_prob_dd_gt_5pct"] = round(float(t_row["prob_dd_exceed_5pct"]), 4)
+        if (eff_gate / "joint_friction_retention.csv").exists():
+            r_df = pd.read_csv(verify_experiment_file(eff_gate, "joint_friction_retention.csv"))
+            sub_r = r_df[r_df["method"] == "hrp"]
+            if not sub_r.empty:
+                gate_doc["sharpe_retention_2x"] = round(float(sub_r.iloc[0]["sharpe_retention_2x"]), 4)
+    elif eff_gate is not None and (eff_gate / "weights_hrp.csv").exists():
+        w_hrp = pd.read_csv(verify_experiment_file(eff_gate, "weights_hrp.csv"), index_col=0)
+        last_dt = str(w_hrp.index[-1])[:10]
+        last_w = w_hrp.iloc[-1].sort_values(ascending=False)
+        top_w = [(str(k), round(float(v), 4)) for k, v in last_w.items() if float(v) >= 0.01]
+        gate_doc = dict(
+            gate_version="portfolio_gate_v20",
+            experiment_id=eff_gate.name,
+            as_of_date=last_dt,
+            hrp_invested=round(float(last_w.sum()), 4),
+            hrp_top_weights=top_w,
+        )
+
+    # 4) Optional latest robustness / stress audit badges
+    audit_badges: list[dict[str, str]] = []
+    for r in discovered_runs:
+        if r["track"] == "equities_structural_invariance_2_8":
+            p_si = Path(str(r["path"]))
+            if (p_si / "cross_source_congruence.csv").exists():
+                cg = pd.read_csv(verify_experiment_file(p_si, "cross_source_congruence.csv"))
+                sub_cg = cg[cg["portfolio_line"] == "long_all4_post_tax"]
+                if not sub_cg.empty:
+                    min_corr = float(sub_cg["daily_return_corr"].min())
+                    min_ret = float(sub_cg["sharpe_retention_ratio"].min())
+                    audit_badges.append(
+                        dict(
+                            label="A 股 2×2 跨源结构稳健性 (v2.8)",
+                            experiment_id=str(r["id"]),
+                            summary=f"纯多头跨源日相关最低 `{min_corr:.3f}`，夏普留存最低 `{min_ret * 100:.1f}%`",
+                        )
+                    )
+            break
+
+    for r in discovered_runs:
+        if r["track"] == "equities_st_delist_audit_2_9":
+            p_st = Path(str(r["path"]))
+            if (p_st / "st_source_cross_audit.csv").exists() and (p_st / "st_delist_stress_summary.csv").exists():
+                ca = pd.read_csv(verify_experiment_file(p_st, "st_source_cross_audit.csv"))
+                u_row = ca[ca["source"] == "union_all_3"]
+                missed_n = int(u_row.iloc[0]["panel_missed_unique_codes"]) if not u_row.empty else 0
+                ss = pd.read_csv(verify_experiment_file(p_st, "st_delist_stress_summary.csv"))
+                s100 = ss[(ss["strategy"] == "neutral_dual_20m/stress_writeoff_100pct") & (ss["window"] == "2020_2025")]
+                ret_100 = f"{float(s100.iloc[0]['sharpe_retention_vs_base']) * 100:.1f}%" if not s100.empty else "—"
+                audit_badges.append(
+                    dict(
+                        label="A 股 ST 盲区与退市核销压力审计 (v2.9)",
+                        experiment_id=str(r["id"]),
+                        summary=f"三源并集捕获漏标盲区 `{missed_n}` 只；年度最差持仓 100% 核销后 20M 中性线夏普留存 `{ret_100}`",
+                    )
+                )
+            break
+
+    for r in discovered_runs:
+        if r["track"] == "intraday_carry_stress_2_9":
+            p_cs = Path(str(r["path"]))
+            if (p_cs / "carry_stress_scenarios.csv").exists():
+                cs = pd.read_csv(verify_experiment_file(p_cs, "carry_stress_scenarios.csv"))
+                m_base = cs[(cs["symbol"] == "MULTI") & (cs["scenario"] == "base_1x")]
+                m_swan = cs[(cs["symbol"] == "MULTI") & (cs["scenario"] == "combined_black_swan")]
+                if not m_base.empty and not m_swan.empty:
+                    audit_badges.append(
+                        dict(
+                            label="赛道 B 8H 费率套利黑天鹅压力审计 (v2.9)",
+                            experiment_id=str(r["id"]),
+                            summary=f"双币 `base_1x` 夏普 `{float(m_base.iloc[0]['sharpe_ann']):.3f}`，联合黑天鹅净收益 `{float(m_swan.iloc[0]['net_return']) * 100:+.2f}%`（夏普 `{float(m_swan.iloc[0]['sharpe_ann']):.3f}`）",
+                        )
+                    )
+            break
 
     report: dict[str, object] = dict(
         generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
@@ -234,6 +337,7 @@ def generate_cross_track_briefing(
         ),
         track_b_crypto=crypto_rows,
         cross_asset_risk_gate=gate_doc,
+        audit_badges=audit_badges,
     )
 
     out_root = output_dir or (store.paths.paper_root / "briefings")
