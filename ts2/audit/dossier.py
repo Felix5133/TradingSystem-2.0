@@ -422,6 +422,23 @@ def collect_executive_dossier(
             except Exception:
                 pass
 
+    if "crypto_sealed_holdout_eval_3_0" in by_track:
+        r = by_track["crypto_sealed_holdout_eval_3_0"]
+        tj_p = Path(str(r["path"])) / "tests.json"
+        if tj_p.exists():
+            try:
+                tj = json.loads(verify_experiment_file(Path(str(r["path"])), "tests.json").read_text(encoding="utf8"))
+                vd = str(tj.get("verdict", "HOLDOUT_FAILED"))
+                _add_row(
+                    track_b_rows,
+                    "一次性独立封存集评估 (TS 3.0)",
+                    str(r["id"]),
+                    f"`{tj.get('window_key', '—')}` 1x 夏普 {float(tj.get('multi_1x_sharpe', 0.0)):.3f}，2x 夏普 {float(tj.get('multi_2x_sharpe', 0.0)):.3f}，MaxDD {float(tj.get('multi_1x_max_dd', 0.0)) * 100:.2f}%",
+                    "PASS" if vd == "HOLDOUT_PASSED" else vd,
+                )
+            except Exception:
+                pass
+
     for tm_trk in ("intraday_1h_rolling_ts_momentum_and_tripillar_2_7", "intraday_ts_momentum_2_7"):
         if tm_trk in by_track:
             r = by_track[tm_trk]

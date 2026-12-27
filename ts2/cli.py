@@ -12,6 +12,7 @@ import pandas as pd
 from .audit.bundle_export import export_audit_bundle, verify_audit_bundle
 from .audit.calendar_report import export_monthly_calendar_report
 from .audit.config_lock import run_config_lock_check
+from .audit.holdout_eval import run_crypto_holdout_evaluation
 from .audit.status_summary import collect_system_status_summary
 from .audit.dossier import export_executive_dossier
 from .audit.drawdown_anatomy import run_drawdown_anatomy_study
@@ -32,6 +33,7 @@ from .data.ashare import (
     verify_experiment_file,
     verify_gap_archive_manifest,
 )
+from .data.binance_sync import sync_binance_holdout_archives
 from .data.ingest_contract import run_ingest_readiness_check
 from .desk.briefing import generate_cross_track_briefing
 from .desk.crypto_board import generate_crypto_signal_board
@@ -48,6 +50,7 @@ from .desk.paper import (
 from .desk.crypto_paper import roll_crypto_paper_book
 from .desk.joint_paper import roll_joint_paper_book
 from .desk.portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
+from .desk.shadow_book import append_shadow_step, build_shadow_report, init_shadow_book
 from .desk.walkforward import build_paper_book_dashboard, roll_paper_book_walkforward
 from .equities.capacity import DEFAULT_SLEEVE_CAPITALS, run_capacity_stress_study
 from .equities.band_attribution_audit import run_band_attribution_audit_study
@@ -535,6 +538,41 @@ def main(argv: list[str] | None = None) -> int:
     p_ss = sub.add_parser("status-summary", help="Read-only unified system health & observability dashboard")
     p_ss.add_argument("--output-dir", type=Path, default=None)
     p_ss.add_argument("--strict", action="store_true", help="Exit with code 1 if overall_status != ALL_GREEN")
+
+    p_sch = sub.add_parser("sync-crypto-holdout", help="Safely download & SHA256-verify incremental Binance Vision holdout archives")
+    p_sch.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
+    p_sch.add_argument("--months", nargs="+", required=True, help="Holdout months strictly > 2025-04 (YYYY-MM)")
+    p_sch.add_argument("--interval", default="1h")
+    p_sch.add_argument("--no-funding", action="store_true")
+    p_sch.add_argument("--target-dir", type=Path, default=None)
+    p_sch.add_argument("--dry-run", action="store_true")
+
+    p_ech = sub.add_parser("eval-crypto-holdout", help="One-shot locked Sealed Holdout evaluation for Track B crypto")
+    p_ech.add_argument("holdout_dir", type=Path)
+    p_ech.add_argument("--lock-baseline", type=Path, default=None)
+    p_ech.add_argument("--warmup-months", nargs="*", default=["2025-03", "2025-04"])
+    p_ech.add_argument("--allow-replay-audit", action="store_true")
+    p_ech.add_argument("--replica", action="store_true", help="Verify byte-level parity without double-consuming ledger")
+
+    p_sh_i = sub.add_parser("shadow-init", help="Initialize append-only SHA256 hash-chained forward shadow book")
+    p_sh_i.add_argument("book_dir", type=Path)
+    p_sh_i.add_argument("--strategy", default="MULTI/4h/vol_adaptive_core")
+    p_sh_i.add_argument("--capital", type=float, default=1_000_000.0)
+    p_sh_i.add_argument("--cost-mult", type=float, default=1.0)
+    p_sh_i.add_argument("--overwrite", action="store_true")
+
+    p_sh_s = sub.add_parser("shadow-step", help="Append one immutable forward observation to a shadow book")
+    p_sh_s.add_argument("book_dir", type=Path)
+    p_sh_s.add_argument("--date", required=True)
+    p_sh_s.add_argument("--ret", type=float, required=True)
+    p_sh_s.add_argument("--weights-json", default="{}")
+    p_sh_s.add_argument("--data-sha256", required=True)
+    p_sh_s.add_argument("--turnover", type=float, default=0.0)
+    p_sh_s.add_argument("--costs-bps", type=float, default=0.0)
+    p_sh_s.add_argument("--note", default="")
+
+    p_sh_r = sub.add_parser("shadow-report", help="Verify shadow hash chain and render JSON/MD/HTML dashboard")
+    p_sh_r.add_argument("book_dir", type=Path)
 
     p_cal = sub.add_parser("calendar-report", help="Export 4-flagship monthly return heatmap calendar & underwater recovery report")
     p_cal.add_argument("--output-dir", type=Path, default=None)
@@ -1038,6 +1076,70 @@ def main(argv: list[str] | None = None) -> int:
                 ensure_ascii=False,
             )
         )
+    elif args.cmd == "sync-crypto-holdout":
+        res = sync_binance_holdout_archives(
+            symbols=tuple(args.symbols),
+            months=tuple(args.months),
+            interval=args.interval,
+            include_funding=not args.no_funding,
+            target_dir=args.target_dir,
+            dry_run=args.dry_run,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "eval-crypto-holdout":
+        wm = tuple(args.warmup_months) if args.warmup_months else ()
+        out1 = run_crypto_holdout_evaluation(
+            args.holdout_dir,
+            lock_baseline_path=args.lock_baseline,
+            warmup_months=wm,
+            allow_replay_audit=args.allow_replay_audit,
+        )
+        _seal_dashboard(out1)
+        payload_hc: dict[str, object] = {"status": "ok", "experiment_dir": str(out1)}
+        if args.replica:
+            out2 = run_crypto_holdout_evaluation(
+                args.holdout_dir,
+                lock_baseline_path=args.lock_baseline,
+                warmup_months=wm,
+                allow_replay_audit=True,
+                record_consumption=False,
+            )
+            _seal_dashboard(out2)
+            vrep = verify_experiment(out1, replica_dir=out2)
+            payload_hc["replica_dir"] = str(out2)
+            payload_hc["replica_matched"] = bool(vrep.get("replica_matched", False))
+            payload_hc["verify"] = vrep
+        build_research_portal()
+        print(json.dumps(payload_hc, indent=2, ensure_ascii=False))
+        if args.replica and not payload_hc["replica_matched"]:
+            return 1
+    elif args.cmd == "shadow-init":
+        mp = init_shadow_book(
+            args.book_dir,
+            strategy_name=args.strategy,
+            initial_capital=args.capital,
+            cost_mult=args.cost_mult,
+            overwrite=args.overwrite,
+        )
+        print(json.dumps({"shadow_meta": str(mp)}, ensure_ascii=False))
+    elif args.cmd == "shadow-step":
+        w_map = json.loads(args.weights_json)
+        entry = append_shadow_step(
+            args.book_dir,
+            as_of_date=args.date,
+            period_return=args.ret,
+            weights=w_map,
+            data_sha256=args.data_sha256,
+            turnover=args.turnover,
+            costs_bps=args.costs_bps,
+            note=args.note,
+        )
+        print(json.dumps(entry, indent=2, ensure_ascii=False))
+    elif args.cmd == "shadow-report":
+        jp, mp, hp, rep = build_shadow_report(args.book_dir)
+        print(json.dumps({"json": str(jp), "markdown": str(mp), "html": str(hp), "report": rep}, indent=2, ensure_ascii=False))
+        if not rep["chain_valid"]:
+            return 1
     elif args.cmd == "verify-audit-bundle":
         rep = verify_audit_bundle(args.bundle_zip)
         print(json.dumps(rep, indent=2, ensure_ascii=False))

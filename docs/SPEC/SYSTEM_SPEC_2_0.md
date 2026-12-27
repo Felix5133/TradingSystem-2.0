@@ -94,6 +94,9 @@
 - **全系统一键只读健康总览仪表板（`ts2.audit.status_summary`）**：纯只读聚合安全红线、实时配置锁、全量实验审计、日终流水线、模拟盘对账、封存集准入与合规证据包 7 项检查，支持 `--strict` 门禁退出码。
 - **A 股一梯队正交因子跨期 VIF 漂移与相关稳定性审计（`ts2.equities.factor_correlation_stability`）**：逐月×市值带审计 81 期主配方 VIF（揭示 2026 防御因子共线性上漂，`f_roe_stability` vs `f_value_ep` `+0.149`，最低覆盖率 `95.03%`）。
 - **赛道 B 24/7 UTC 4H 时段/星期效应与开仓会话质量归因（`ts2.intraday.funding_seasonality_audit`）**：确认 `MULTI` 周末贡献 `17.5%` 收益、套利周末占比 `25.4%–26.1%`，且亚/欧/美三大开仓会话全部正盈利（PF `1.259 / 1.578 / 1.308`）。
+- **TS 3.0 阶段 1 — Binance 增量封存归档同步器（`ts2.data.binance_sync`）**：拒绝 `<= 2025-04` 与上游目录误写，隔离落盘 `data_staging/crypto_holdout/`，逐文件校验 `.CHECKSUM` SHA256 并联动 `check-ingest-readiness`。
+- **TS 3.0 阶段 1 — 一次性 Sealed Holdout 评估网关（`ts2.audit.holdout_eval`）**：强校验配置锁零漂移、`READY_FOR_SEALED_HOLDOUT` 准入与不可变单次消耗账本，严防封存集反复调参。
+- **TS 3.0 阶段 1 — 追加式哈希链前向影子盘（`ts2.desk.shadow_book`）**：以 `shadow_chain.jsonl` SHA256 哈希链、日期单调性与配置锁指纹锁定真实前向业绩，篡改即报警。
 - **A 股 7 档极端流动性/滑点/涨跌停收紧执行压力审计（`ts2.equities.execution_stress_audit`）**：7/7 情景全通过 `audit_holdings` 守恒核验，`combined_ashare_exec_swan` 下 `all4_long` 与 `neutral_dual_20m` 夏普留存分别达 **`91.9%` / `85.8%`**。
 - **模拟盘 vs 封印研究逐日跟踪误差对账器（`ts2.desk.paper_reconcile`）**：`ts2_crypto_16m_100k` 与 `ts2_joint_hrp_2000w` 均达成 **`EXACT_MATCH`**（`0.00 bps`），`ts2_2026_walkforward_2000w_rf` 日相关 `0.9761`（`WITHIN_TOLERANCE`）。
 - **期指贴水盈亏平衡与保证金率压力审计（`ts2.equities.basis_stress_audit`）**：盈亏平衡平均贴水 `> 13.5%`，相对 `8.35%` 双 ETF 融券切换临界贴水为 **`9.80%`**；`20%` 保证金零截断、`25%` 仅 `14` 次截断。

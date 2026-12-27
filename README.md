@@ -28,6 +28,10 @@ python -m pytest -v
 # 全局只读上游 SHA256、实验完整性与离线安全边界自检 / 未来封存集准入校验
 python -m ts2.cli doctor
 python -m ts2.cli check-ingest-readiness
+python -m ts2.cli sync-crypto-holdout --months 2025-05 2025-06 --dry-run
+python -m ts2.cli eval-crypto-holdout data_staging/crypto_holdout --replica
+python -m ts2.cli shadow-init paper_desk/shadow_crypto --strategy MULTI/4h/vol_adaptive_core
+python -m ts2.cli shadow-report paper_desk/shadow_crypto
 
 # 赛道 A：A 股异构正交多因子 2.0 + 双指数对冲研究 / 容量压力测试 / 红利税与离散整手期指现实审计
 python -m ts2.cli equities-study

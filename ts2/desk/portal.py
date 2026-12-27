@@ -249,6 +249,8 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("weekday_breakdown.csv", "赛道 B UTC 星期一至星期日收益与胜率分布"),
             ("weekend_vs_weekday_summary.csv", "赛道 B 工作日 vs 周末收益、波动率与占比对照"),
             ("entry_session_trade_quality.csv", "赛道 B 亚/欧/美三大开仓流动性会话交易质量归因"),
+            ("holdout_eval_summary.csv", "TS 3.0 赛道 B 一次性独立封存集 (Sealed Holdout) 评估汇总"),
+            ("holdout_vs_seen_comparison.csv", "独立封存集 vs 已查看研究期夏普对比"),
             ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
             ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
             ("exec_stress_scenarios.csv", "赛道 B 4H 微观趋势与多币核心 8 档极端执行退化/插针滑点压力矩阵"),

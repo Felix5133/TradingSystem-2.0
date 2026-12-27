@@ -2,7 +2,7 @@
 
 本目录（`d:\交易系统2.0`）实现双赛道统一的深模块量化研究、回测审计与本地离线模拟盘系统 `ts2`，严格以只读方式消费上游 SHA256 校验归档数据，零外部网络依赖、零实盘私钥、全实验批次不可变登记与 `--replica` 双跑逐字节复现。
 
-## 1. 顶层目录布局（截至 v2.26）
+## 1. 顶层目录布局（截至 v3.0-alpha 阶段 1）
 
 ```text
 d:\交易系统2.0\
@@ -13,11 +13,12 @@ d:\交易系统2.0\
 ├── ts2/                              # 核心深模块源码包
 │   ├── __init__.py
 │   ├── config.py                     # 只读上游路径契约、交易摩擦常数与安全不变量 (DEPLOYABLE=False)
-│   ├── cli.py                        # 统一 61 子命令入口 (新增 factor-corr-audit / intraday-seasonality-audit)
+│   ├── cli.py                        # 统一 66 子命令入口 (新增 sync-crypto-holdout / eval-crypto-holdout / shadow-*)
 │   ├── data/                         # 共享深模块 1：时点因果只读数据底座 (CausalStore)
 │   │   ├── ashare.py                 # A 股行情/完整 OHLCV/财报/股本/申万行业/三大指数/CH-3/三大宽基 ETF/现金分红双层 SHA256 加载
 │   │   ├── intraday.py               # Binance USD-M 多周期 K 线 (taker_buy_volume/count)、8h 费率 .CHECKSUM 加载与 1h->4h/1d 完备桶重采样
 │   │   ├── ingest_contract.py        # 未来未查看封存集 (Sealed Holdout) 只读准入契约与零样本重叠校验器
+│   │   ├── binance_sync.py           # TS 3.0 Binance Vision 增量封存归档只读校验同步器 (data_staging/)
 │   │   └── store.py                  # CausalStore 严格因果切片接口（杜绝未收盘高周期 K 线与同日/盘后公告前视）
 │   ├── equities/                     # 赛道 A：A 股异构正交多因子 2.0 + 跳空过滤 + 期指/ETF 对冲 + 红利税与容量审计
 │   │   ├── ortho.py                  # 横截面 OLS 残差正交化与分位数重排 + 样本加权 VIF 审计器 (VIF < 1.5)
@@ -78,6 +79,7 @@ d:\交易系统2.0\
 │   │   ├── bundle_export.py          # 机构级自包含离线合规证据包打包与内存独立验包器
 │   │   ├── config_lock.py            # 核心策略参数与安全红线防漂移锁校验器
 │   │   ├── status_summary.py         # 全系统 7 项只读健康总览仪表板与 --strict 门禁
+│   │   ├── holdout_eval.py           # TS 3.0 一次性 Sealed Holdout 评估网关与不可变消耗账本
 │   │   ├── calendar_report.py        # 四大旗舰自然年×12月收益热力日历与水下恢复周期诊断报告
 │   │   ├── stats.py                  # Newey-West HAC t 检验、Benjamini-Yekutieli FDR、PSR/DSR、CSCV PBO 与 CH-3 归因
 │   │   ├── dossier.py                # 机构级一页式尽调白皮书生成器 (JSON / MD / 零外链暗色 HTML)
@@ -90,9 +92,10 @@ d:\交易系统2.0\
 │       ├── joint_paper.py            # 跨赛道统一联合离线模拟盘 (production_gate + RiskGuard) 与暗色双 SVG 看板
 │       ├── ops_pipeline.py           # 一键 5 步只读日终运营流水线 (doctor / briefing / board / dossier / portal)
 │       ├── paper_reconcile.py        # 本地离线模拟盘 vs 封印研究回测逐日跟踪误差对账器
+│       ├── shadow_book.py            # TS 3.0 追加式 SHA256 哈希链前向影子盘与暗色 HTML 看板
 │       ├── briefing.py               # 双赛道时点因果联合研究与风控简报生成器 (Markdown + JSON，零外链)
 │       └── portal.py                 # 双跑 SHA256 指纹自动折叠配对门户 (portal.html)、置顶旗舰记分卡与净值+水下回撤双 SVG 看板
-├── tests/                            # 152 项覆盖阶段 1–29 深模块外部契约与防前视不变性的自动化回归测试
+├── tests/                            # 160 项覆盖阶段 1–30 深模块外部契约与防前视不变性的自动化回归测试
 │   ├── test_phase1_data_and_audit.py
 │   ├── test_phase2_equities.py
 │   ├── test_phase3_intraday.py
@@ -121,7 +124,8 @@ d:\交易系统2.0\
 │   ├── test_phase26_v223_basis_stress_and_config_lock.py
 │   ├── test_phase27_v224_band_attribution_and_trade_diagnostics.py
 │   ├── test_phase28_v225_rebal_friction_and_status_summary.py
-│   └── test_phase29_v226_factor_corr_and_seasonality.py
+│   ├── test_phase29_v226_factor_corr_and_seasonality.py
+│   └── test_phase30_v30_holdout_sync_eval_and_shadow_book.py
 ├── docs/                             # 因子蓝图、架构文档、技术规范与阶段审计日志
 │   ├── EFFECTIVE_FACTORS_AND_INDICATORS.md
 │   ├── ARCHITECTURE_2_0.md
