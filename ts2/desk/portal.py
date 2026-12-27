@@ -211,6 +211,8 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("quote_reconcile_by_date.csv", "A 股 2020–2025 月首/月末独立第三方行情报价逐日交叉对账表"),
             ("quote_reconcile_outliers.csv", "月边界独立行情超阈值 (>50bps) 报价偏差个股明细"),
             ("quote_reconcile_portfolio_impact.csv", "独立第三方月边界报价替换对四档旗舰与 2000 万税后中性组合净值/夏普影响核验"),
+            ("factor_decay_horizons.csv", "A 股一梯队核心因子与合成总分多持有期 (1m/2m/3m/6m) RankIC 衰减与 HAC 审计"),
+            ("factor_ic_by_year.csv", "A 股单因子与合成总分逐自然年 (2020–2026) 1m RankIC 与多空分位收益矩阵"),
             ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
             ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
             ("production_gate_summary.csv", "跨赛道税后实盘口径袖套配置与硬风控网关汇总 (1x vs 2x 联合摩擦)"),
@@ -397,12 +399,78 @@ def _extract_flagship_scorecards(runs: list[dict[str, object]]) -> list[dict[str
     return cards
 
 
+def discover_paper_books(paper_root: Path) -> list[dict[str, object]]:
+    """Discover both Track A (`paper_book.json`) and Track B (`crypto_book.json`) offline paper books."""
+    items: list[dict[str, object]] = []
+    if not paper_root.exists():
+        return items
+
+    for bp in sorted(paper_root.glob("*/paper_book.json")):
+        try:
+            doc = json.loads(bp.read_text(encoding="utf8"))
+        except Exception:
+            continue
+        bdir = bp.parent
+        nav_p = bdir / "nav_history.csv"
+        eq_val = float(doc.get("cash", 0.0))
+        cum_ret = float("nan")
+        max_dd = float("nan")
+        if nav_p.exists():
+            try:
+                ndf = pd.read_csv(nav_p)
+                if not ndf.empty:
+                    eq_val = float(ndf["total_equity"].iloc[-1])
+                    if "cum_return" in ndf.columns:
+                        cum_ret = float(ndf["cum_return"].iloc[-1])
+                    if "drawdown" in ndf.columns:
+                        max_dd = float(ndf["drawdown"].min())
+            except Exception:
+                pass
+        dash_p = bdir / "paper_dashboard.html"
+        items.append(
+            dict(
+                name=bdir.name,
+                track_label="赛道 A (A 股)",
+                preset_or_strategy=str(doc.get("preset", "-")),
+                unit="元",
+                last_date=str(doc.get("last_mark_date") or doc.get("last_signal_date") or "-"),
+                ending_equity=eq_val,
+                cum_return=cum_ret,
+                max_drawdown=max_dd,
+                dashboard_rel_link=(f"../paper_desk/{bdir.name}/paper_dashboard.html" if dash_p.exists() else ""),
+            )
+        )
+
+    for cp in sorted(paper_root.glob("*/crypto_book.json")):
+        try:
+            doc = json.loads(cp.read_text(encoding="utf8"))
+        except Exception:
+            continue
+        bdir = cp.parent
+        dash_p = bdir / "crypto_dashboard.html"
+        items.append(
+            dict(
+                name=bdir.name,
+                track_label="赛道 B (加密 4H)",
+                preset_or_strategy=str(doc.get("strategy", "-")),
+                unit="USDT",
+                last_date=str(doc.get("end_utc", "-"))[:10],
+                ending_equity=float(doc.get("ending_equity", 0.0)),
+                cum_return=float(doc.get("cum_return", float("nan"))),
+                max_drawdown=float(doc.get("max_drawdown", float("nan"))),
+                dashboard_rel_link=(f"../paper_desk/{bdir.name}/crypto_dashboard.html" if dash_p.exists() else ""),
+            )
+        )
+    return items
+
+
 def build_research_portal(paths: DataPaths | None = None, output_path: Path | None = None) -> Path:
     """Generate unified zero-dependency dark HTML portal (`experiments/portal.html`)."""
     paths = paths or DataPaths()
     runs = discover_audited_runs(paths.experiments_root)
     paired_runs = pair_audited_runs(runs)
     scorecards = _extract_flagship_scorecards(paired_runs)
+    paper_books = discover_paper_books(paths.paper_root)
     target = output_path or (paths.experiments_root / "portal.html")
     target.parent.mkdir(parents=True, exist_ok=True)
 
@@ -439,6 +507,22 @@ def build_research_portal(paths: DataPaths | None = None, output_path: Path | No
         )
     run_rows = "".join(row_parts)
 
+    pb_rows_parts = []
+    for pb in paper_books:
+        link_url = str(pb["dashboard_rel_link"])
+        link_cell = f'<a href="{escape(link_url)}">打开运营看板</a>' if link_url else "—"
+        pb_rows_parts.append(
+            f"<tr><td><code>{escape(str(pb['name']))}</code></td>"
+            f"<td>{escape(str(pb['track_label']))}</td>"
+            f"<td><code>{escape(str(pb['preset_or_strategy']))}</code></td>"
+            f"<td>{escape(str(pb['last_date']))}</td>"
+            f"<td>{float(pb['ending_equity']):,.2f} {escape(str(pb['unit']))}</td>"
+            f"<td>{_fmt_pct(pb['cum_return'])}</td>"
+            f"<td>{_fmt_pct(pb['max_drawdown'])}</td>"
+            f"<td>{link_cell}</td></tr>"
+        )
+    paper_rows_html = "".join(pb_rows_parts)
+
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8" />
@@ -467,7 +551,10 @@ pre{{background:#0f172a;border:1px solid var(--border);border-radius:8px;padding
 <div class="panel"><h2>1. 已审计实验与双跑复现配对矩阵（A 股正交多因子 + 日内微观结构 + 跨赛道风控与回撤解剖）</h2>
 <table><thead><tr><th>实验版本</th><th>赛道</th><th>主实验 UUID</th><th>Replica 双跑校验</th><th>创建时间</th><th>校验文件数</th><th>交互看板</th></tr></thead>
 <tbody>{run_rows or '<tr><td colspan="7">暂无已审计实验</td></tr>'}</tbody></table></div>
-<div class="panel"><h2>2. 标准 CLI 命令速查</h2>
+<div class="panel"><h2>2. 本地离线模拟盘账本总览（赛道 A + 赛道 B）</h2>
+<table><thead><tr><th>账本目录</th><th>赛道</th><th>预设 / 策略</th><th>最新日期</th><th>期末总权益</th><th>累计收益率</th><th>最大回撤</th><th>运营看板</th></tr></thead>
+<tbody>{paper_rows_html or '<tr><td colspan="8">暂无离线模拟盘账本</td></tr>'}</tbody></table></div>
+<div class="panel"><h2>3. 标准 CLI 命令速查</h2>
 <pre>python -m pytest -v
 python -m ts2.cli doctor
 python -m ts2.cli equities-study
@@ -479,6 +566,7 @@ python -m ts2.cli ashare-5m-exec
 python -m ts2.cli structural-invariance
 python -m ts2.cli st-delist-audit
 python -m ts2.cli quote-reconcile-audit
+python -m ts2.cli factor-decay-audit
 python -m ts2.cli neutral-enhance
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
@@ -492,6 +580,7 @@ python -m ts2.cli drawdown-anatomy --equities-exp experiments/&lt;EQ_UUID&gt; --
 python -m ts2.cli verify experiments/&lt;RUN1&gt; --replica experiments/&lt;RUN2&gt;
 python -m ts2.cli paper-roll paper_desk/ts2_2026_walkforward_2000w --start 2026-01-01 --end 2026-09-30 --capital 20000000 --accrue-rf-cash
 python -m ts2.cli paper-report paper_desk/ts2_2026_walkforward_2000w
+python -m ts2.cli crypto-paper-roll paper_desk/ts2_crypto_16m_100k --capital 100000 --cost-mult 1.0
 python -m ts2.cli briefing --date 2026-09-30</pre></div>
 </div></body></html>"""
     target.write_text(html, encoding="utf8")

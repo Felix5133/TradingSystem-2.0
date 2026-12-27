@@ -344,6 +344,24 @@ def generate_cross_track_briefing(
                     )
             break
 
+    for r in discovered_runs:
+        if r["track"] == "equities_factor_decay_2_11":
+            p_fd = Path(str(r["path"]))
+            if (p_fd / "factor_decay_horizons.csv").exists():
+                fd = pd.read_csv(verify_experiment_file(p_fd, "factor_decay_horizons.csv"))
+                sub_m = fd[(fd["factor"] == "ts2_ortho_mid") & (fd["window"] == "2020_2025")]
+                ic_map = {int(row["horizon_months"]): float(row["mean_ic"]) for _, row in sub_m.iterrows()}
+                if 1 in ic_map and 6 in ic_map:
+                    ic3 = ic_map.get(3, float("nan"))
+                    audit_badges.append(
+                        dict(
+                            label="A 股多持有期因子衰减审计 (v2.11)",
+                            experiment_id=str(r["id"]),
+                            summary=f"`ts2_ortho_mid` 2020–2025 RankIC：`1m {ic_map[1]:+.4f}` → `3m {ic3:+.4f}` → `6m {ic_map[6]:+.4f}`",
+                        )
+                    )
+            break
+
     report: dict[str, object] = dict(
         generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         deployable=DEPLOYABLE,

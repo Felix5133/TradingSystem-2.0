@@ -35,10 +35,12 @@ from .desk.paper import (
     preview_intraday_signal,
     run_paper_plan,
 )
+from .desk.crypto_paper import roll_crypto_paper_book
 from .desk.portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
 from .desk.walkforward import build_paper_book_dashboard, roll_paper_book_walkforward
 from .equities.capacity import DEFAULT_SLEEVE_CAPITALS, run_capacity_stress_study
 from .equities.dividend_alpha import run_dividend_factor_ablation_study
+from .equities.factor_decay import run_factor_decay_audit_study
 from .equities.factor_expansion import run_factor_expansion_study
 from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_reality_study
 from .equities.intraday_exec_audit import DEFAULT_EXEC_AUDIT_CAPITAL, run_ashare_5m_execution_audit
@@ -300,14 +302,20 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
         verified_runs += 1
         total_strategies += int(rep["strategies_verified"])  # type: ignore[arg-type]
 
-    # 4) Verify local offline paper books
+    # 4) Verify local offline paper books (Track A & Track B)
     paper_books_checked = 0
+    crypto_paper_books_checked = 0
     if paths.paper_root.exists():
         for bp in sorted(paths.paper_root.glob("*/paper_book.json")):
             bdoc = load_paper_book(bp.parent)
             if bdoc.get("mode") != "OFFLINE_PAPER_ONLY" or float(bdoc.get("cash", -1.0)) < 0:
                 raise ValueError(f"invalid paper book state in {bp}")
             paper_books_checked += 1
+        for cp in sorted(paths.paper_root.glob("*/crypto_book.json")):
+            cdoc = json.loads(cp.read_text(encoding="utf8"))
+            if cdoc.get("mode") != "OFFLINE_PAPER_ONLY" or float(cdoc.get("ending_equity", -1.0)) <= 0:
+                raise ValueError(f"invalid crypto paper book state in {cp}")
+            crypto_paper_books_checked += 1
 
     return {
         "status": "healthy",
@@ -329,6 +337,7 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
         "sealed_experiments_verified": verified_runs,
         "total_experiment_strategies_verified": total_strategies,
         "paper_books_verified": paper_books_checked,
+        "crypto_paper_books_verified": crypto_paper_books_checked,
     }
 
 
@@ -360,6 +369,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p_qr = sub.add_parser("quote-reconcile-audit", help="Run A-share monthly-boundary independent quote reconciliation audit")
     p_qr.add_argument("--capital", type=float, default=20_000_000.0)
+
+    sub.add_parser("factor-decay-audit", help="Run A-share multi-horizon (1m/2m/3m/6m) factor decay & yearly RankIC audit")
 
     p_ne = sub.add_parser("neutral-enhance", help="Run after-tax discrete IC/IM dynamic band residual-downvol & RF cash study")
     p_ne.add_argument("--capital", type=float, default=20_000_000.0)
@@ -440,6 +451,14 @@ def main(argv: list[str] | None = None) -> int:
     p_prep = sub.add_parser("paper-report", help="Rebuild zero-external-link dark HTML dashboard for a local paper book")
     p_prep.add_argument("book_dir", type=Path)
 
+    p_cpr = sub.add_parser("crypto-paper-roll", help="Run offline Track B MULTI/4h/vol_adaptive_core crypto paper replay & dashboard")
+    p_cpr.add_argument("book_dir", type=Path)
+    p_cpr.add_argument("--start", default=None)
+    p_cpr.add_argument("--end", default=None)
+    p_cpr.add_argument("--capital", type=float, default=100_000.0)
+    p_cpr.add_argument("--cost-mult", type=float, default=1.0)
+    p_cpr.add_argument("--no-overwrite", action="store_true")
+
     p_ip = sub.add_parser("intraday-preview", help="Preview causal intraday PA + Microstructure diagnostic card")
     p_ip.add_argument("--symbol", default="BTCUSDT")
     p_ip.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
@@ -495,6 +514,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "quote-reconcile-audit":
         out = run_quote_reconcile_audit_study(capital=args.capital)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "factor-decay-audit":
+        out = run_factor_decay_audit_study()
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
@@ -603,6 +627,16 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "paper-report":
         dp = build_paper_book_dashboard(args.book_dir)
         print(json.dumps({"paper_dashboard": str(dp)}, ensure_ascii=False))
+    elif args.cmd == "crypto-paper-roll":
+        nav_p, md_p, summ = roll_crypto_paper_book(
+            args.book_dir,
+            start_date=args.start,
+            end_date=args.end,
+            capital=args.capital,
+            cost_mult=args.cost_mult,
+            overwrite=not args.no_overwrite,
+        )
+        print(json.dumps({"nav_csv": str(nav_p), "markdown": str(md_p), "summary": summ}, indent=2, ensure_ascii=False))
     elif args.cmd == "intraday-preview":
         m_tup = tuple(args.months) if args.months else None
         card = preview_intraday_signal(args.symbol, args.interval, months=m_tup)
