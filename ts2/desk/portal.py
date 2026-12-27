@@ -249,6 +249,8 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("blend_plateau_grid.csv", "跨币混合层 48 组网格与静态零参数对照全量明细"),
             ("scale_vehicle_comparison.csv", "跨赛道 5 档资本规模对冲工具胜出对照与最小起投门槛"),
             ("joint_scale_summary.csv", "跨赛道 5 档资本规模 × 对冲工具 × 配置器全量可执行性矩阵"),
+            ("joint_rebal_summary.csv", "跨赛道 10 组再平衡频率/漂移带/划转延迟压力汇总"),
+            ("rebal_policy_recommendation.csv", "跨赛道再平衡最优漂移带与 3 日延迟 25bps 划转压测建议"),
             ("drift_summary.csv", "四大旗舰严格因果滚动夏普/波动与 CUSUM 下行漂移监测汇总"),
             ("cross_track_corr_drift.csv", "跨赛道 60 日滚动相关系数漂移与脱钩监测"),
             ("cusum_alerts.csv", "策略 CUSUM 下行漂移预警与峰值明细"),

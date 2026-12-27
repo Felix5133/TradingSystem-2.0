@@ -36,6 +36,8 @@ def _collect_bundle_sources(paths: DataPaths) -> list[tuple[str, Path]]:
         ("ops/latest_paper_reconcile.md", paths.paper_root / "ops" / "latest_paper_reconcile.md"),
         ("ops/config_lock_snapshot.json", paths.paper_root / "ops" / "config_lock_snapshot.json"),
         ("ops/latest_config_lock.md", paths.paper_root / "ops" / "latest_config_lock.md"),
+        ("ops/status_summary.json", paths.paper_root / "ops" / "status_summary.json"),
+        ("ops/status_summary.md", paths.paper_root / "ops" / "status_summary.md"),
         ("crypto_board/latest_board.json", paths.paper_root / "crypto_board" / "latest_board.json"),
         ("crypto_board/latest_board.md", paths.paper_root / "crypto_board" / "latest_board.md"),
         ("crypto_board/latest_board.html", paths.paper_root / "crypto_board" / "latest_board.html"),

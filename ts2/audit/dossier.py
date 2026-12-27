@@ -474,6 +474,22 @@ def collect_executive_dossier(
                 "PASS" if n_alert == 0 else "WATCH",
             )
 
+    if "cross_track_rebal_friction_2_25" in by_track:
+        r = by_track["cross_track_rebal_friction_2_25"]
+        tj_p = Path(str(r["path"])) / "tests.json"
+        if tj_p.exists():
+            try:
+                tj = json.loads(verify_experiment_file(Path(str(r["path"])), "tests.json").read_text(encoding="utf8"))
+                _add_row(
+                    risk_rows,
+                    "跨赛道再平衡漂移带与划转延迟压测 (v2.25)",
+                    str(r["id"]),
+                    f"`hrp` 推荐 `{tj.get('hrp_recommended_policy', '—')}`（划转减 {int(tj.get('hrp_transfer_reduction', 0))} 次，留存 {float(tj.get('hrp_rec_sharpe_retention', 0.0)) * 100:.1f}%），3d/25bps 留存 {float(tj.get('hrp_delay_3d_25bps_retention', 0.0)) * 100:.1f}%",
+                    "PASS" if float(tj.get("hrp_delay_3d_25bps_retention", 0.0)) >= 0.85 else "VERIFIED",
+                )
+            except Exception:
+                pass
+
     paper_books = discover_paper_books(paths.paper_root)
 
     return dict(

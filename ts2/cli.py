@@ -12,6 +12,7 @@ import pandas as pd
 from .audit.bundle_export import export_audit_bundle, verify_audit_bundle
 from .audit.calendar_report import export_monthly_calendar_report
 from .audit.config_lock import run_config_lock_check
+from .audit.status_summary import collect_system_status_summary
 from .audit.dossier import export_executive_dossier
 from .audit.drawdown_anatomy import run_drawdown_anatomy_study
 from .audit.ledger_audit import run_global_experiment_audit
@@ -83,6 +84,7 @@ from .risk.guard import replay_guarded_portfolio
 from .risk.joint_scale_audit import JOINT_SCALE_CAPITALS, run_joint_scale_audit_study
 from .risk.joint_stress import run_joint_stress_audit_study
 from .risk.production_gate import run_production_gate_study
+from .risk.rebalance_friction_audit import run_joint_rebal_audit_study
 
 
 def _seal_dashboard(exp_dir: Path) -> Path:
@@ -514,6 +516,17 @@ def main(argv: list[str] | None = None) -> int:
     p_jsa.add_argument("--equities-exp", type=Path, default=None)
     p_jsa.add_argument("--n-boot", type=int, default=2000)
 
+    p_jra = sub.add_parser("joint-rebal-audit", help="Run Cross-Track rebalance frequency, drift-band & settlement-delay stress audit")
+    p_jra.add_argument("--methods", nargs="+", default=["hrp", "inverse_vol"])
+    p_jra.add_argument("--neutral-exp", type=Path, default=None)
+    p_jra.add_argument("--equities-exp", type=Path, default=None)
+    p_jra.add_argument("--robustness-exp", type=Path, default=None)
+    p_jra.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
+
+    p_ss = sub.add_parser("status-summary", help="Read-only unified system health & observability dashboard")
+    p_ss.add_argument("--output-dir", type=Path, default=None)
+    p_ss.add_argument("--strict", action="store_true", help="Exit with code 1 if overall_status != ALL_GREEN")
+
     p_cal = sub.add_parser("calendar-report", help="Export 4-flagship monthly return heatmap calendar & underwater recovery report")
     p_cal.add_argument("--output-dir", type=Path, default=None)
 
@@ -905,6 +918,48 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "joint-rebal-audit":
+        out1 = run_joint_rebal_audit_study(
+            methods=tuple(args.methods),
+            neutral_exp_dir=args.neutral_exp,
+            equities_exp_dir=args.equities_exp,
+            robustness_exp_dir=args.robustness_exp,
+        )
+        _seal_dashboard(out1)
+        payload_jr: dict[str, object] = {"status": "ok", "experiment_dir": str(out1)}
+        if args.replica:
+            out2 = run_joint_rebal_audit_study(
+                methods=tuple(args.methods),
+                neutral_exp_dir=args.neutral_exp,
+                equities_exp_dir=args.equities_exp,
+                robustness_exp_dir=args.robustness_exp,
+            )
+            _seal_dashboard(out2)
+            vrep = verify_experiment(out1, replica_dir=out2)
+            payload_jr["replica_dir"] = str(out2)
+            payload_jr["replica_matched"] = bool(vrep.get("replica_matched", False))
+            payload_jr["verify"] = vrep
+        build_research_portal()
+        print(json.dumps(payload_jr, indent=2, ensure_ascii=False))
+        if args.replica and not payload_jr["replica_matched"]:
+            return 1
+    elif args.cmd == "status-summary":
+        jp, mp, rep = collect_system_status_summary(output_dir=args.output_dir)
+        print(
+            json.dumps(
+                {
+                    "json": str(jp),
+                    "markdown": str(mp),
+                    "overall_status": rep["overall_status"],
+                    "checks": rep["checks"],
+                    "key_metrics": rep["key_metrics"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        if args.strict and rep["overall_status"] != "ALL_GREEN":
+            return 1
     elif args.cmd == "calendar-report":
         jp, mp, hp, rep = export_monthly_calendar_report(output_dir=args.output_dir)
         build_research_portal()

@@ -76,12 +76,14 @@ python -m ts2.cli crypto-signal-board
 python -m ts2.cli briefing --date 2026-09-30
 python -m ts2.cli export-dossier
 python -m ts2.cli audit-all
+python -m ts2.cli status-summary --strict
 python -m ts2.cli daily-ops --date 2026-09-30
 
 # 跨资产组合风控网关、税后实盘风险网关、Carino 四因子回撤解剖与离线研究总门户
 python -m ts2.cli production-gate
 python -m ts2.cli joint-stress-audit
 python -m ts2.cli joint-scale-audit
+python -m ts2.cli joint-rebal-audit --replica
 python -m ts2.cli drift-monitor
 python -m ts2.cli calendar-report
 python -m ts2.cli export-audit-bundle
