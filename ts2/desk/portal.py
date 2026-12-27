@@ -228,6 +228,8 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("execution_lag_decay.csv", "A 股月末信号 T+1 / T+2 / T+3 / T+5 执行延迟衰减审计"),
             ("weight_perturbation_matrix.csv", "A 股逐因子剔除 (LOFO)、零权重纯等权与 ±20% 权重扰动税后稳健性矩阵"),
             ("perturbation_envelope_summary.csv", "±20% 权重扰动包络与纯等权对照汇总"),
+            ("ashare_exec_stress_summary.csv", "A 股 7 档极端流动性与非线性冲击执行压力矩阵"),
+            ("ashare_exec_order_friction.csv", "A 股极端执行情景订单拒单/部分成交与完成率明细"),
             ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
             ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
             ("exec_stress_scenarios.csv", "赛道 B 4H 微观趋势与多币核心 8 档极端执行退化/插针滑点压力矩阵"),
@@ -623,6 +625,23 @@ def build_research_portal(paths: DataPaths | None = None, output_path: Path | No
         except Exception:
             pass
 
+    reconcile_banner_html = ""
+    rc_json_p = paths.paper_root / "ops" / "latest_paper_reconcile.json"
+    if rc_json_p.exists():
+        try:
+            rcdoc = json.loads(rc_json_p.read_text(encoding="utf8"))
+            rc_parts = [
+                f"<code>{escape(str(it['book_name']))}</code>: <strong>{escape(str(it['verdict']))}</strong>"
+                for it in list(rcdoc.get("items") or [])
+            ]
+            reconcile_banner_html = (
+                '<div class="panel"><h2>模拟盘 vs 封印研究回测逐日对账状态</h2>'
+                f'<div>对账账本：<code>{rcdoc.get("books_reconciled", 0)}</code> 套 ｜ '
+                f'精确一致：<code>{rcdoc.get("exact_matches", 0)}</code> 套 ｜ {" ｜ ".join(rc_parts)}</div></div>'
+            )
+        except Exception:
+            pass
+
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8" />
@@ -657,6 +676,7 @@ pre{{background:#0f172a;border:1px solid var(--border);border-radius:8px;padding
 {board_banner_html}
 {dossier_banner_html}
 {calendar_banner_html}
+{reconcile_banner_html}
 <div class="panel"><h2>3. 标准 CLI 命令速查</h2>
 <pre>python -m pytest -v
 python -m ts2.cli doctor
@@ -677,6 +697,8 @@ python -m ts2.cli neutral-overlay-audit
 python -m ts2.cli sector-concentration-audit
 python -m ts2.cli rebalance-timing-audit
 python -m ts2.cli weight-perturbation-audit
+python -m ts2.cli ashare-exec-stress
+python -m ts2.cli paper-reconcile
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-carry-stress

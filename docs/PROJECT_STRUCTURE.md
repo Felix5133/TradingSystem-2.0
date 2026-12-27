@@ -2,7 +2,7 @@
 
 本目录（`d:\交易系统2.0`）实现双赛道统一的深模块量化研究、回测审计与本地离线模拟盘系统 `ts2`，严格以只读方式消费上游 SHA256 校验归档数据，零外部网络依赖、零实盘私钥、全实验批次不可变登记与 `--replica` 双跑逐字节复现。
 
-## 1. 顶层目录布局（截至 v2.21）
+## 1. 顶层目录布局（截至 v2.22）
 
 ```text
 d:\交易系统2.0\
@@ -13,7 +13,7 @@ d:\交易系统2.0\
 ├── ts2/                              # 核心深模块源码包
 │   ├── __init__.py
 │   ├── config.py                     # 只读上游路径契约、交易摩擦常数与安全不变量 (DEPLOYABLE=False)
-│   ├── cli.py                        # 统一 51 子命令入口 (新增 drift-monitor / export-audit-bundle / verify-audit-bundle)
+│   ├── cli.py                        # 统一 53 子命令入口 (新增 ashare-exec-stress / paper-reconcile)
 │   ├── data/                         # 共享深模块 1：时点因果只读数据底座 (CausalStore)
 │   │   ├── ashare.py                 # A 股行情/完整 OHLCV/财报/股本/申万行业/三大指数/CH-3/三大宽基 ETF/现金分红双层 SHA256 加载
 │   │   ├── intraday.py               # Binance USD-M 多周期 K 线 (taker_buy_volume/count)、8h 费率 .CHECKSUM 加载与 1h->4h/1d 完备桶重采样
@@ -24,6 +24,7 @@ d:\交易系统2.0\
 │   │   ├── factors.py                # 四套正交主配方 (ts2_small_def3 / ts2_ortho_mid / ts2_ortho_large / ts2_biweekly_fast)
 │   │   ├── portfolio.py              # 申万行业中性配额、持仓缓冲/加分、仅新开仓隔夜跳空剔除 (entry_gap) 与反波动率加权
 │   │   ├── execution.py              # 未复权整手撮合、送转股本调整、T+1 涨跌停/停牌顺延、三段印花税 + 1% ADV 容量排队
+│   │   ├── execution_stress_audit.py # A 股 7 档极端流动性/额外滑点/涨跌停收紧执行压力审计
 │   │   ├── hedge.py                  # 60 日滚动 OLS 动态 Beta 单/双指数 (IC+IM) 对冲、风格断裂实质降敞口与下行非对称叠层
 │   │   ├── study.py                  # 2020–2026.09 全样本 16 策略研究、CH-3 HAC 归因与 PBO/BY-FDR 多重检验审计
 │   │   ├── capacity.py               # 单档 100万–2500万 / 全四档 400万–1亿元真实整手与 1% ADV 排队容量压力测试
@@ -80,9 +81,10 @@ d:\交易系统2.0\
 │       ├── crypto_board.py           # 赛道 B 15m/1h/4h 多周期只读微结构信号看板与零外链 HTML 报告
 │       ├── joint_paper.py            # 跨赛道统一联合离线模拟盘 (production_gate + RiskGuard) 与暗色双 SVG 看板
 │       ├── ops_pipeline.py           # 一键 5 步只读日终运营流水线 (doctor / briefing / board / dossier / portal)
+│       ├── paper_reconcile.py        # 本地离线模拟盘 vs 封印研究回测逐日跟踪误差对账器
 │       ├── briefing.py               # 双赛道时点因果联合研究与风控简报生成器 (Markdown + JSON，零外链)
 │       └── portal.py                 # 双跑 SHA256 指纹自动折叠配对门户 (portal.html)、置顶旗舰记分卡与净值+水下回撤双 SVG 看板
-├── tests/                            # 117 项覆盖阶段 1–24 深模块外部契约与防前视不变性的自动化回归测试
+├── tests/                            # 124 项覆盖阶段 1–25 深模块外部契约与防前视不变性的自动化回归测试
 │   ├── test_phase1_data_and_audit.py
 │   ├── test_phase2_equities.py
 │   ├── test_phase3_intraday.py
@@ -106,7 +108,8 @@ d:\交易系统2.0\
 │   ├── test_phase21_v218_weight_lofo_and_audit_all.py
 │   ├── test_phase22_v219_blend_plateau_and_ingest_contract.py
 │   ├── test_phase23_v220_joint_scale_and_calendar.py
-│   └── test_phase24_v221_drift_monitor_and_audit_bundle.py
+│   ├── test_phase24_v221_drift_monitor_and_audit_bundle.py
+│   └── test_phase25_v222_ashare_exec_stress_and_paper_reconcile.py
 ├── docs/                             # 因子蓝图、架构文档、技术规范与阶段审计日志
 │   ├── EFFECTIVE_FACTORS_AND_INDICATORS.md
 │   ├── ARCHITECTURE_2_0.md
@@ -123,10 +126,10 @@ d:\交易系统2.0\
 └── paper_desk/                       # [Git 忽略本地产物] 本地离线模拟盘账本、盯市历史与跨赛道联合简报
 ```
 
-## 2. 全套 51 项 CLI 命令速查
+## 2. 全套 53 项 CLI 命令速查
 
 ```powershell
-# 1. 运行全量 117 项单元与集成测试 / 全局只读上游 SHA256 与实验完整性自检 / 未来封存集准入校验
+# 1. 运行全量 124 项单元与集成测试 / 全局只读上游 SHA256 与实验完整性自检 / 未来封存集准入校验
 python -m pytest -v
 python -m ts2.cli doctor
 python -m ts2.cli check-ingest-readiness
@@ -149,6 +152,8 @@ python -m ts2.cli neutral-overlay-audit
 python -m ts2.cli sector-concentration-audit
 python -m ts2.cli rebalance-timing-audit
 python -m ts2.cli weight-perturbation-audit
+python -m ts2.cli ashare-exec-stress
+python -m ts2.cli paper-reconcile
 
 # 3. 赛道 B：多周期微观消融 / 4H 参数高原与多币核心 / 8H 套利压力审计 / 4H+1H 混合执行 / 15m 被动 Maker 回归 / 1H 滚动时序动量对照
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend

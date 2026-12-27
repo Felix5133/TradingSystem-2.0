@@ -254,6 +254,21 @@ def collect_executive_dossier(
                     "PASS",
                 )
 
+    if "equities_exec_stress_2_22" in by_track:
+        r = by_track["equities_exec_stress_2_22"]
+        es = _safe_csv(Path(str(r["path"])), "ashare_exec_stress_summary.csv")
+        if es is not None:
+            s_l = es[(es["portfolio_line"] == "all4_long") & (es["scenario"] == "combined_ashare_exec_swan")]
+            s_n = es[(es["portfolio_line"] == "neutral_dual_20m") & (es["scenario"] == "combined_ashare_exec_swan")]
+            if not s_l.empty and not s_n.empty:
+                _add_row(
+                    track_a_rows,
+                    "A 股 7 档极端流动性与冲击压力审计 (v2.22)",
+                    str(r["id"]),
+                    f"`combined_swan` 夏普留存：纯多头 {float(s_l.iloc[0]['sharpe_retention_vs_base']) * 100:.1f}%，中性 {float(s_n.iloc[0]['sharpe_retention_vs_base']) * 100:.1f}%",
+                    "PASS" if float(s_l.iloc[0]["sharpe_retention_vs_base"]) >= 0.60 else "VERIFIED",
+                )
+
     # --- Track B ---
     for rb_trk in ("intraday_4h_plateau_and_multi_crypto_robustness_2_3", "intraday_robustness_2_3"):
         if rb_trk in by_track:

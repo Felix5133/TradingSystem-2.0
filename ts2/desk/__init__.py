@@ -1,6 +1,7 @@
 """Offline paper-trading desk, intraday signal workstation, and zero-dependency HTML portal."""
 
 from .briefing import build_briefing_markdown, generate_cross_track_briefing
+from .paper_reconcile import reconcile_return_series, run_paper_reconciliation
 from .paper import (
     TS2_PAPER_PRESETS,
     apply_simulated_fills,
@@ -35,7 +36,9 @@ __all__ = [
     "pair_audited_runs",
     "plan_rebalance_from_sample",
     "preview_intraday_signal",
+    "reconcile_return_series",
     "roll_paper_book_walkforward",
     "run_paper_plan",
+    "run_paper_reconciliation",
     "simulate_paper_walkforward_frames",
 ]

@@ -82,6 +82,8 @@ def replay(
     capital: float = DEFAULT_EQUITY_CAPITAL,
     cost_mult: float = 1.0,
     adv_cap_ratio: float = 0.01,
+    extra_slip_bps: float = 0.0,
+    limit_buffer_bps: float = 0.0,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Execute long-only A-share targets on daily unadjusted quotes with strict T+1 open fills."""
     if (
@@ -90,8 +92,14 @@ def replay(
         or not isfinite(cost_mult)
         or cost_mult < 0
         or not (0.0 < adv_cap_ratio <= 1.0)
+        or not isfinite(extra_slip_bps)
+        or extra_slip_bps < 0
+        or not isfinite(limit_buffer_bps)
+        or limit_buffer_bps < 0
     ):
-        raise ValueError("invalid capital, cost multiplier, or adv_cap_ratio")
+        raise ValueError("invalid capital, cost multiplier, adv_cap_ratio, extra_slip_bps, or limit_buffer_bps")
+    buf_frac = limit_buffer_bps / 10_000.0
+    extra_slip_frac = extra_slip_bps / 10_000.0
     dates = _validate_inputs(panel, targets)
     if not panel.index.is_monotonic_increasing or not panel.index.levels[0].is_monotonic_increasing:
         panel = panel.sort_index()
@@ -172,7 +180,12 @@ def replay(
                 limit = float(cols[lim_key][i]) if lim_key in cols else np.nan
                 if not isfinite(limit) or limit <= 0:
                     limit = floor(ref * (1.0 - band if is_sell else 1.0 + band) * 100.0 + 0.50000001) / 100.0
-                if (is_sell and price <= limit + 1e-7) or (not is_sell and price >= limit - 1e-7):
+                if buf_frac > 0.0:
+                    if (is_sell and price <= limit * (1.0 + buf_frac) + 1e-7) or (
+                        not is_sell and price >= limit * (1.0 - buf_frac) - 1e-7
+                    ):
+                        blocked = lim_key
+                elif (is_sell and price <= limit + 1e-7) or (not is_sell and price >= limit - 1e-7):
                     blocked = lim_key
 
             qty = 0
@@ -186,8 +199,14 @@ def replay(
                         p.pending = 0
             instructions.append((not is_sell, code, price, qty, blocked))
 
+        def _fees_with_slip(val: float, sell_flag: bool) -> tuple[float, float, float, float]:
+            cm, tf, st, imp = calculate_fees(val, sell_flag, date_int, cost_mult)
+            if extra_slip_frac > 0.0:
+                imp += val * extra_slip_frac
+            return cm, tf, st, imp
+
         wanted = sum(
-            q * px + sum(calculate_fees(q * px, False, date_int, cost_mult))
+            q * px + sum(_fees_with_slip(q * px, False))
             for is_buy, _, px, q, _ in instructions
             if is_buy and q
         )
@@ -196,7 +215,7 @@ def replay(
             if is_buy and qty:
                 value = qty * price
                 scale = cash / wanted if wanted > cash else 1.0
-                wanted -= value + sum(calculate_fees(value, False, date_int, cost_mult))
+                wanted -= value + sum(_fees_with_slip(value, False))
                 if scale < 1.0:
                     qty = round_lot(code, qty * scale)
                 if not qty:
@@ -205,7 +224,7 @@ def replay(
             value = 0.0
             if qty:
                 value = qty * price
-                breakdown = calculate_fees(value, not is_buy, date_int, cost_mult)
+                breakdown = _fees_with_slip(value, not is_buy)
                 charge = sum(breakdown)
                 delta_cash = (-value if is_buy else value) - charge
                 if cash + delta_cash < 0:

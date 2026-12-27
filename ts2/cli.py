@@ -34,6 +34,7 @@ from .data.ingest_contract import run_ingest_readiness_check
 from .desk.briefing import generate_cross_track_briefing
 from .desk.crypto_board import generate_crypto_signal_board
 from .desk.ops_pipeline import run_daily_ops_pipeline
+from .desk.paper_reconcile import run_paper_reconciliation
 from .desk.paper import (
     TS2_PAPER_PRESETS,
     init_paper_book,
@@ -48,6 +49,7 @@ from .desk.portal import build_experiment_dashboard, build_research_portal, disc
 from .desk.walkforward import build_paper_book_dashboard, roll_paper_book_walkforward
 from .equities.capacity import DEFAULT_SLEEVE_CAPITALS, run_capacity_stress_study
 from .equities.dividend_alpha import run_dividend_factor_ablation_study
+from .equities.execution_stress_audit import run_ashare_exec_stress_study
 from .equities.factor_decay import run_factor_decay_audit_study
 from .equities.factor_expansion import run_factor_expansion_study
 from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_reality_study
@@ -422,6 +424,12 @@ def main(argv: list[str] | None = None) -> int:
     p_wp = sub.add_parser("weight-perturbation-audit", help="Run A-share LOFO, naive equal-weight & +-20% perturbation audit")
     p_wp.add_argument("--capital", type=float, default=20_000_000.0)
 
+    p_aes = sub.add_parser("ashare-exec-stress", help="Run A-share 7-scenario extreme liquidity/slippage/limit stress audit")
+    p_aes.add_argument("--capital", type=float, default=20_000_000.0)
+
+    p_prec = sub.add_parser("paper-reconcile", help="Reconcile offline paper books against SHA256-sealed research ledgers")
+    p_prec.add_argument("--output-dir", type=Path, default=None)
+
     p_in = sub.add_parser("intraday-ablate", help="Run Track B intraday Price Action & Microstructure ablation")
     p_in.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_in.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
@@ -679,6 +687,26 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "ashare-exec-stress":
+        out = run_ashare_exec_stress_study(capital=args.capital)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "paper-reconcile":
+        jp, mp, rep = run_paper_reconciliation(output_dir=args.output_dir)
+        build_research_portal()
+        print(
+            json.dumps(
+                {
+                    "json": str(jp),
+                    "markdown": str(mp),
+                    "books_reconciled": rep["books_reconciled"],
+                    "exact_matches": rep["exact_matches"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
     elif args.cmd == "intraday-ablate":
         high_tf = INTRADAY_TF_PAIR[args.interval]
         months = tuple(args.months) if args.months else None
