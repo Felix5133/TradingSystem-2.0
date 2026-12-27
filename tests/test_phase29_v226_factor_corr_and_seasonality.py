@@ -74,13 +74,13 @@ def test_utc_4h_slot_and_weekend_breakdown_exact() -> None:
     for ts in times:
         if ts.hour == 16:
             rets.append(0.0020)
-        elif ts.dayofweek in (5, 6):
+        elif ts.day_of_week in (5, 6):
             rets.append(0.0010)
         else:
             rets.append(0.0)
     df = pd.DataFrame(
         {
-            "time": (times.astype("int64") // 10**9).to_numpy(),
+            "time": [int(ts.timestamp()) for ts in times],
             "returns": rets,
             "strategy": "TEST/4h",
         }
