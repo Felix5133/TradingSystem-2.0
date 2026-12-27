@@ -25,8 +25,9 @@
 # 运行全量自动化回归测试
 python -m pytest -v
 
-# 全局只读上游 SHA256、实验完整性与离线安全边界自检
+# 全局只读上游 SHA256、实验完整性与离线安全边界自检 / 未来封存集准入校验
 python -m ts2.cli doctor
+python -m ts2.cli check-ingest-readiness
 
 # 赛道 A：A 股异构正交多因子 2.0 + 双指数对冲研究 / 容量压力测试 / 红利税与离散整手期指现实审计
 python -m ts2.cli equities-study
@@ -52,6 +53,7 @@ python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --incl
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-carry-stress
 python -m ts2.cli intraday-exec-stress
+python -m ts2.cli intraday-blend-sensitivity
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum

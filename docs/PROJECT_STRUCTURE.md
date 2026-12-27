@@ -2,7 +2,7 @@
 
 本目录（`d:\交易系统2.0`）实现双赛道统一的深模块量化研究、回测审计与本地离线模拟盘系统 `ts2`，严格以只读方式消费上游 SHA256 校验归档数据，零外部网络依赖、零实盘私钥、全实验批次不可变登记与 `--replica` 双跑逐字节复现。
 
-## 1. 顶层目录布局（截至 v2.18）
+## 1. 顶层目录布局（截至 v2.19）
 
 ```text
 d:\交易系统2.0\
@@ -13,10 +13,11 @@ d:\交易系统2.0\
 ├── ts2/                              # 核心深模块源码包
 │   ├── __init__.py
 │   ├── config.py                     # 只读上游路径契约、交易摩擦常数与安全不变量 (DEPLOYABLE=False)
-│   ├── cli.py                        # 统一 44 子命令入口 (equities-study / capacity-stress / hedge-reality / dividend-ablate / factor-expand / ashare-5m-exec / structural-invariance / st-delist-audit / quote-reconcile-audit / factor-decay-audit / turnover-frontier / regime-diagnostics / neutral-enhance / neutral-overlay-audit / sector-concentration-audit / rebalance-timing-audit / weight-perturbation-audit / intraday-ablate / intraday-robustness / intraday-carry-stress / intraday-exec-stress / intraday-mtf-exec / intraday-15m-maker / intraday-ts-momentum / production-gate / joint-stress-audit / portfolio-gate / drawdown-anatomy / verify / audit-all / doctor / portal / paper-init / paper-plan / paper-mark / paper-roll / paper-report / crypto-paper-roll / joint-paper-roll / intraday-preview / crypto-signal-board / briefing / export-dossier / daily-ops)
+│   ├── cli.py                        # 统一 46 子命令入口 (equities-study / capacity-stress / hedge-reality / dividend-ablate / factor-expand / ashare-5m-exec / structural-invariance / st-delist-audit / quote-reconcile-audit / factor-decay-audit / turnover-frontier / regime-diagnostics / neutral-enhance / neutral-overlay-audit / sector-concentration-audit / rebalance-timing-audit / weight-perturbation-audit / intraday-ablate / intraday-robustness / intraday-carry-stress / intraday-exec-stress / intraday-blend-sensitivity / intraday-mtf-exec / intraday-15m-maker / intraday-ts-momentum / production-gate / joint-stress-audit / portfolio-gate / drawdown-anatomy / verify / audit-all / doctor / portal / check-ingest-readiness / paper-init / paper-plan / paper-mark / paper-roll / paper-report / crypto-paper-roll / joint-paper-roll / intraday-preview / crypto-signal-board / briefing / export-dossier / daily-ops)
 │   ├── data/                         # 共享深模块 1：时点因果只读数据底座 (CausalStore)
 │   │   ├── ashare.py                 # A 股行情/完整 OHLCV/财报/股本/申万行业/三大指数/CH-3/三大宽基 ETF/现金分红双层 SHA256 加载
 │   │   ├── intraday.py               # Binance USD-M 多周期 K 线 (taker_buy_volume/count)、8h 费率 .CHECKSUM 加载与 1h->4h/1d 完备桶重采样
+│   │   ├── ingest_contract.py        # 未来未查看封存集 (Sealed Holdout) 只读准入契约与零样本重叠校验器
 │   │   └── store.py                  # CausalStore 严格因果切片接口（杜绝未收盘高周期 K 线与同日/盘后公告前视）
 │   ├── equities/                     # 赛道 A：A 股异构正交多因子 2.0 + 跳空过滤 + 期指/ETF 对冲 + 红利税与容量审计
 │   │   ├── ortho.py                  # 横截面 OLS 残差正交化与分位数重排 + 样本加权 VIF 审计器 (VIF < 1.5)
@@ -47,6 +48,7 @@ d:\交易系统2.0\
 │   │   ├── carry.py                  # 严格因果双腿真实摩擦 8h 资金费率套利引擎 (9/21 结算迟滞状态机，i 棒信号 i+1 棒成交)
 │   │   ├── carry_stress.py           # 16m 8H 资金费率套利二维迟滞×冷却期高原网格与极端基差/负费率/ADL 黑天鹅压力审计
 │   │   ├── exec_stress.py            # 16m 4H 微观趋势与多币核心 8 档执行退化/插针滑点压力审计
+│   │   ├── blend_sensitivity.py      # 16m 跨币自适应混合层 48 组参数高原与静态零参数基准对照审计
 │   │   ├── trend.py                  # 无止盈封顶 4H 唐奇安趋势 + 吊灯移动止损 + 零前视微观结构门控引擎
 │   │   ├── mtf_exec.py               # 跨周期 4H 微观趋势信号 + 1H 原生被动回踩限价 Maker 与主动订单流防踏空混合执行引擎
 │   │   ├── maker_reversal.py         # 15m 震荡区间冻结价值区边缘拒绝 + 双边被动驻留 Maker 限价入场与冻结 POC 回归消融引擎
@@ -76,7 +78,7 @@ d:\交易系统2.0\
 │       ├── ops_pipeline.py           # 一键 5 步只读日终运营流水线 (doctor / briefing / board / dossier / portal)
 │       ├── briefing.py               # 双赛道时点因果联合研究与风控简报生成器 (Markdown + JSON，零外链)
 │       └── portal.py                 # 双跑 SHA256 指纹自动折叠配对门户 (portal.html)、置顶旗舰记分卡与净值+水下回撤双 SVG 看板
-├── tests/                            # 96 项覆盖阶段 1–21 深模块外部契约与防前视不变性的自动化回归测试
+├── tests/                            # 103 项覆盖阶段 1–22 深模块外部契约与防前视不变性的自动化回归测试
 │   ├── test_phase1_data_and_audit.py
 │   ├── test_phase2_equities.py
 │   ├── test_phase3_intraday.py
@@ -97,7 +99,8 @@ d:\交易系统2.0\
 │   ├── test_phase18_v215_sector_loso_and_dossier.py
 │   ├── test_phase19_v216_intraday_exec_stress.py
 │   ├── test_phase20_v217_timing_and_daily_ops.py
-│   └── test_phase21_v218_weight_lofo_and_audit_all.py
+│   ├── test_phase21_v218_weight_lofo_and_audit_all.py
+│   └── test_phase22_v219_blend_plateau_and_ingest_contract.py
 ├── docs/                             # 因子蓝图、架构文档、技术规范与阶段审计日志
 │   ├── EFFECTIVE_FACTORS_AND_INDICATORS.md
 │   ├── ARCHITECTURE_2_0.md
@@ -114,12 +117,13 @@ d:\交易系统2.0\
 └── paper_desk/                       # [Git 忽略本地产物] 本地离线模拟盘账本、盯市历史与跨赛道联合简报
 ```
 
-## 2. 全套 44 项 CLI 命令速查
+## 2. 全套 46 项 CLI 命令速查
 
 ```powershell
-# 1. 运行全量 96 项单元与集成测试 / 全局只读上游 SHA256 与实验完整性自检
+# 1. 运行全量 103 项单元与集成测试 / 全局只读上游 SHA256 与实验完整性自检 / 未来封存集准入校验
 python -m pytest -v
 python -m ts2.cli doctor
+python -m ts2.cli check-ingest-readiness
 
 # 2. 赛道 A：正交多因子主研究 / 容量压测 / 红利税与离散期指现实审计 / 现金派息消融 / 二梯队因子扩展 / 5m 拆单审计 / 结构稳健性 / 中性现金增强
 python -m ts2.cli equities-study
@@ -145,6 +149,7 @@ python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --incl
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-carry-stress
 python -m ts2.cli intraday-exec-stress
+python -m ts2.cli intraday-blend-sensitivity
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum

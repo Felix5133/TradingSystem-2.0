@@ -310,6 +310,23 @@ def collect_executive_dossier(
                     "PASS",
                 )
 
+    if "intraday_blend_sensitivity_2_19" in by_track:
+        r = by_track["intraday_blend_sensitivity_2_19"]
+        be = _safe_csv(Path(str(r["path"])), "blend_envelope_summary.csv")
+        if be is not None:
+            b1 = be[be["cost_mult"] == 1.0]
+            if not b1.empty:
+                row1 = b1.iloc[0]
+                pos_pct = float(row1["positive_rate"]) * 100.0
+                verdict = "PASS" if float(row1["positive_rate"]) >= 0.95 else "VERIFIED"
+                _add_row(
+                    track_b_rows,
+                    "跨币混合层 48 组参数高原审计 (v2.19)",
+                    str(r["id"]),
+                    f"1x 正收益 {int(row1['positive_count'])}/{int(row1['n_grid'])} ({pos_pct:.0f}%)，夏普 {float(row1['min_sharpe']):.3f}–{float(row1['max_sharpe']):.3f} (静态等权 {float(row1['static_equal_sharpe']):.3f})",
+                    verdict,
+                )
+
     for tm_trk in ("intraday_1h_rolling_ts_momentum_and_tripillar_2_7", "intraday_ts_momentum_2_7"):
         if tm_trk in by_track:
             r = by_track[tm_trk]

@@ -36,6 +36,9 @@ def blend_cross_symbol_vol_adaptive(
     rebalance_every_bars: int = 6,
     rebal_fee_bps: float = 2.0,
     initial_capital: float = 10_000.0,
+    carry_ann_threshold: float = 0.10,
+    high_carry_trend_budget: float = 0.45,
+    low_carry_trend_budget: float = 0.65,
 ) -> pd.DataFrame:
     """Causally combine BTC & ETH 4H micro-gated trend + 8H funding carry using trailing inverse-vol & carry regime.
 
@@ -43,6 +46,13 @@ def blend_cross_symbol_vol_adaptive(
     - Weights for bar `i` are computed strictly from `returns[i - vol_lookback_bars : i]` and settled funding `< close_time[i]`.
     - Rebalance turnover across the 4 sub-sleeves is charged `rebal_fee_bps` on top of underlying sleeve trading friction.
     """
+    if vol_lookback_bars < 6:
+        raise ValueError(f"vol_lookback_bars must be >= 6, got {vol_lookback_bars}")
+    if rebalance_every_bars < 1:
+        raise ValueError(f"rebalance_every_bars must be >= 1, got {rebalance_every_bars}")
+    if not (0.0 <= high_carry_trend_budget <= 1.0 and 0.0 <= low_carry_trend_budget <= 1.0):
+        raise ValueError("trend budget weights must lie within [0.0, 1.0]")
+
     t_arr = btc_trend["time"].to_numpy(dtype=np.int64)
     n = len(t_arr)
     if not (len(eth_trend) == len(btc_carry) == len(eth_carry) == n):
@@ -93,9 +103,9 @@ def blend_cross_symbol_vol_adaptive(
             mean_8h_f = float(np.mean(f_vals)) if len(f_vals) >= 6 else 0.0
             ann_carry_yield = mean_8h_f * 3.0 * 365.0
 
-            # High funding regime (> 10% annualized): 45% directional trend + 55% carry;
-            # Low/negative funding regime: 65% bidirectional trend + 35% carry sleeve (which sits safely in cash when negative)
-            trend_budget = 0.45 if ann_carry_yield >= 0.10 else 0.65
+            # High funding regime (>= carry_ann_threshold): shift toward carry;
+            # Low/negative funding regime: shift toward bidirectional trend (carry sits in cash when negative)
+            trend_budget = high_carry_trend_budget if ann_carry_yield >= carry_ann_threshold else low_carry_trend_budget
             carry_budget = 1.0 - trend_budget
             new_w = np.array(
                 [

@@ -28,6 +28,7 @@ from .data.ashare import (
     verify_experiment_file,
     verify_gap_archive_manifest,
 )
+from .data.ingest_contract import run_ingest_readiness_check
 from .desk.briefing import generate_cross_track_briefing
 from .desk.crypto_board import generate_crypto_signal_board
 from .desk.ops_pipeline import run_daily_ops_pipeline
@@ -61,6 +62,7 @@ from .equities.study import run_equities_study
 from .equities.turnover_frontier import run_turnover_frontier_study
 from .equities.weight_perturbation_audit import run_weight_perturbation_audit_study
 from .intraday.ablation import run_intraday_ablation
+from .intraday.blend_sensitivity import run_intraday_blend_sensitivity_study
 from .intraday.carry_stress import run_intraday_carry_stress_study
 from .intraday.exec_stress import run_intraday_exec_stress_study
 from .intraday.maker_reversal import run_15m_maker_reversal_study
@@ -435,6 +437,16 @@ def main(argv: list[str] | None = None) -> int:
     p_es.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_es.add_argument("--months", nargs="*", default=None)
 
+    p_bs = sub.add_parser("intraday-blend-sensitivity", help="Run 16m Track B cross-symbol vol-adaptive blend 48-point plateau & benchmark audit")
+    p_bs.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
+    p_bs.add_argument("--months", nargs="*", default=None)
+
+    p_ir_chk = sub.add_parser("check-ingest-readiness", help="Run read-only Sealed Holdout ingest contract & anti-overlap check")
+    p_ir_chk.add_argument("--asset-class", default="all", choices=["all", "ashare", "crypto", "mt5"])
+    p_ir_chk.add_argument("--candidate-dir", type=Path, default=None)
+    p_ir_chk.add_argument("--interval", default="1h")
+    p_ir_chk.add_argument("--output-dir", type=Path, default=None)
+
     p_mtf = sub.add_parser("intraday-mtf-exec", help="Run 16m 4H-Signal + 1H-Micro pullback Maker / Hybrid execution study")
     p_mtf.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_mtf.add_argument("--months", nargs="*", default=None)
@@ -685,6 +697,32 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "intraday-blend-sensitivity":
+        months = tuple(args.months) if args.months else None
+        out = run_intraday_blend_sensitivity_study(symbols=tuple(args.symbols), months=months)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "check-ingest-readiness":
+        jp, mp, rep = run_ingest_readiness_check(
+            asset_class=args.asset_class,
+            candidate_dir=args.candidate_dir,
+            interval=args.interval,
+            output_dir=args.output_dir,
+        )
+        print(
+            json.dumps(
+                {
+                    "json": str(jp),
+                    "markdown": str(mp),
+                    "overall_verdict": rep["overall_verdict"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        if str(rep["overall_verdict"]).startswith("REJECTED_"):
+            return 1
     elif args.cmd == "intraday-ts-momentum":
         months = tuple(args.months) if args.months else None
         out = run_intraday_ts_momentum_study(symbols=tuple(args.symbols), months=months)

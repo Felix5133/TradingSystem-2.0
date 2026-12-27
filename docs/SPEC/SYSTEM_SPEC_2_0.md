@@ -81,4 +81,6 @@
 - **A 股月内四相位调仓运气与延迟衰减审计（`ts2.equities.rebalance_timing_audit`）**：验证月末/D5/D10/D15 四相位与四路错峰合成（`all4_long` 夏普留存 `94.2%–99.5%`，`neutral_dual_20m` `87.8%–101.7%`）及 `T+1..T+5` 延迟衰减（`all4_long` `T+5` 仍留存 `95.1%`）。
 - **一键只读日终运营流水线（`ts2.desk.ops_pipeline`）**：按 `doctor → briefing → crypto-signal-board → export-dossier → portal` 顺序确定性编排（异常即熔断，复用体检报告，实测 12.09s 全绿）。
 - **A 股 LOFO 与权重扰动稳健性审计（`ts2.equities.weight_perturbation_audit`）**：17 组确定性变体证实零参数纯等权夏普留存 `94.9%`（`all4_long`）、10 组 ±20% 扰动夏普留存 `95.5%–101.4%`（`neutral_dual_20m` `91.5%–107.7%`），无尖峰权重过拟合。
-- **全量不可变实验深度审计（`ts2.audit.ledger_audit`）**：独立核验全部 74 批封印实验与 36 组配对双跑（`74/74`、`36/36` 逐字节一致，`failed_experiments: 0`）。
+- **全量不可变实验深度审计（`ts2.audit.ledger_audit`）**：独立核验全部 76 批封印实验与 37 组配对双跑（`76/76`、`37/37` 逐字节一致，`failed_experiments: 0`）。
+- **赛道 B 跨币混合层 48 组参数高原审计（`ts2.intraday.blend_sensitivity`）**：对 `MULTI/4h/vol_adaptive_core` 开展 `vol_lookback_bars × rebalance_every_bars × carry_ann_threshold`（48 组）及 3 组静态零参数对照审计（1x/2x 摩擦均 `48/48` 全正，`CSCV PBO = 0.450`，诚实披露静态等权对比与维持固定基准纪律）。
+- **未来封存集（Sealed Holdout）只读数据准入与防重叠校验器（`ts2.data.ingest_contract`）**：固化已查看研究边界（A 股 `<= 2026-09-30`、加密 `<= 2025-04`），提供 SHA256/`.CHECKSUM`、OHLCV 合法性、时间单调递增与零重叠准入校验（CLI `check-ingest-readiness`，违规返回退出码 `1`）。
