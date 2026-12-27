@@ -502,6 +502,29 @@ def generate_cross_track_briefing(
                     )
             break
 
+    for r in discovered_runs:
+        if r["track"] == "equities_rebalance_timing_2_17":
+            p_rt = Path(str(r["path"]))
+            if (p_rt / "rebalance_tranche_timing.csv").exists() and (p_rt / "execution_lag_decay.csv").exists():
+                rt_df = pd.read_csv(verify_experiment_file(p_rt, "rebalance_tranche_timing.csv"))
+                lg_df = pd.read_csv(verify_experiment_file(p_rt, "execution_lag_decay.csv"))
+                sub_t = rt_df[(rt_df["portfolio_line"] == "all4_long") & (rt_df["tranche"] != "tranche_4way_blend")]
+                sub_b = rt_df[(rt_df["portfolio_line"] == "all4_long") & (rt_df["tranche"] == "tranche_4way_blend")]
+                sub_l5 = lg_df[(lg_df["portfolio_line"] == "all4_long") & (lg_df["total_exec_delay_label"] == "T+5")]
+                if not sub_t.empty and not sub_b.empty and not sub_l5.empty:
+                    audit_badges.append(
+                        dict(
+                            label="A 股四相位调仓运气与执行延迟衰减 (v2.17)",
+                            experiment_id=str(r["id"]),
+                            summary=(
+                                f"4 相位夏普最低留存 `{float(sub_t['sharpe_retention_vs_mend'].min()) * 100:.1f}%`；"
+                                f"4 路错峰合成夏普 `{float(sub_b.iloc[0]['sharpe_2020_2025']):.3f}`；"
+                                f"`T+5` 延迟留存 `{float(sub_l5.iloc[0]['sharpe_retention_vs_t1']) * 100:.1f}%`"
+                            ),
+                        )
+                    )
+            break
+
     report: dict[str, object] = dict(
         generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         deployable=DEPLOYABLE,

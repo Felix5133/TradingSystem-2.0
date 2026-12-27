@@ -78,3 +78,5 @@
 - **A 股逐行业剔除 (LOSO) 与集中度审计（`ts2.equities.sector_concentration_audit`）**：量化有效独立持股数（`108.8`）、`HHI`（`0.0092`）、剔除 Top-5 牛股收益留存率（`92.0%`）及 Top-8 申万行业逐一剔除后 `all4_long`（夏普留存 `90.8%–97.6%`）与 `neutral_dual_20m`（夏普留存 `79.0%–94.7%`）的跨行业广谱稳健性。
 - **机构级一页式尽调白皮书生成器（`ts2.audit.dossier`）**：一键聚合全部 SHA256 校验实验结论、离线模拟盘账本、`doctor` 体检状态与强制风险披露，输出 JSON/MD 与零外链暗色 HTML 白皮书（`paper_desk/dossier/ts2_executive_dossier.html`）。
 - **赛道 B 4H 执行退化与插针滑点压力审计（`ts2.intraday.exec_stress`）**：在向后兼容扩展 `extra_stop_slip_bps` 与 `entry_delay_bars` 的基础上，确定性压测 8 档极端执行退化情景（`MULTI` 8/8 全正，`combined_exec_swan` 下仍录得 `+6.14%`、夏普 `1.112`、留存 `63.5%`）。
+- **A 股月内四相位调仓运气与延迟衰减审计（`ts2.equities.rebalance_timing_audit`）**：验证月末/D5/D10/D15 四相位与四路错峰合成（`all4_long` 夏普留存 `94.2%–99.5%`，`neutral_dual_20m` `87.8%–101.7%`）及 `T+1..T+5` 延迟衰减（`all4_long` `T+5` 仍留存 `95.1%`）。
+- **一键只读日终运营流水线（`ts2.desk.ops_pipeline`）**：按 `doctor → briefing → crypto-signal-board → export-dossier → portal` 顺序确定性编排（异常即熔断，复用体检报告，实测 12.09s 全绿）。

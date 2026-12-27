@@ -224,6 +224,8 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("sector_exposure_summary.csv", "A 股申万行业组历史持仓权重分布汇总"),
             ("stock_pnl_top20.csv", "2020–2025 个股累计收益贡献 Top-10 盈利与 Top-10 拖累明细"),
             ("loso_sector_impact.csv", "A 股 Top-8 申万行业逐一剔除 (Leave-One-Sector-Out) 税后稳健性压力测试"),
+            ("rebalance_tranche_timing.csv", "A 股月内四相位 (月末/D5/D10/D15) 调仓运气与四路错峰合成稳健性审计"),
+            ("execution_lag_decay.csv", "A 股月末信号 T+1 / T+2 / T+3 / T+5 执行延迟衰减审计"),
             ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
             ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
             ("exec_stress_scenarios.csv", "赛道 B 4H 微观趋势与多币核心 8 档极端执行退化/插针滑点压力矩阵"),
@@ -646,6 +648,7 @@ python -m ts2.cli regime-diagnostics
 python -m ts2.cli neutral-enhance
 python -m ts2.cli neutral-overlay-audit
 python -m ts2.cli sector-concentration-audit
+python -m ts2.cli rebalance-timing-audit
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-carry-stress
@@ -664,7 +667,8 @@ python -m ts2.cli crypto-paper-roll paper_desk/ts2_crypto_16m_100k --capital 100
 python -m ts2.cli joint-paper-roll paper_desk/ts2_joint_hrp_2000w --method hrp --capital 20000000 --cost-mult 1.0
 python -m ts2.cli crypto-signal-board
 python -m ts2.cli briefing --date 2026-09-30
-python -m ts2.cli export-dossier</pre></div>
+python -m ts2.cli export-dossier
+python -m ts2.cli daily-ops --date 2026-09-30</pre></div>
 </div></body></html>"""
     target.write_text(html, encoding="utf8")
     return target

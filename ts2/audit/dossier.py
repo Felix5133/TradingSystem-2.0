@@ -223,6 +223,22 @@ def collect_executive_dossier(
                 "PASS",
             )
 
+    if "equities_rebalance_timing_2_17" in by_track:
+        r = by_track["equities_rebalance_timing_2_17"]
+        rt = _safe_csv(Path(str(r["path"])), "rebalance_tranche_timing.csv")
+        lg = _safe_csv(Path(str(r["path"])), "execution_lag_decay.csv")
+        if rt is not None and lg is not None:
+            sub_t = rt[(rt["portfolio_line"] == "all4_long") & (rt["tranche"] != "tranche_4way_blend")]
+            sub_l5 = lg[(lg["portfolio_line"] == "all4_long") & (lg["total_exec_delay_label"] == "T+5")]
+            if not sub_t.empty and not sub_l5.empty:
+                _add_row(
+                    track_a_rows,
+                    "月内四相位调仓运气与 T+5 延迟衰减 (v2.17)",
+                    str(r["id"]),
+                    f"4 相位最低夏普留存 {float(sub_t['sharpe_retention_vs_mend'].min()) * 100:.1f}%，T+5 延迟留存 {float(sub_l5.iloc[0]['sharpe_retention_vs_t1']) * 100:.1f}%",
+                    "PASS",
+                )
+
     # --- Track B ---
     for rb_trk in ("intraday_4h_plateau_and_multi_crypto_robustness_2_3", "intraday_robustness_2_3"):
         if rb_trk in by_track:

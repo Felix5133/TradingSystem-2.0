@@ -29,6 +29,7 @@ from .data.ashare import (
 )
 from .desk.briefing import generate_cross_track_briefing
 from .desk.crypto_board import generate_crypto_signal_board
+from .desk.ops_pipeline import run_daily_ops_pipeline
 from .desk.paper import (
     TS2_PAPER_PRESETS,
     init_paper_book,
@@ -50,6 +51,7 @@ from .equities.intraday_exec_audit import DEFAULT_EXEC_AUDIT_CAPITAL, run_ashare
 from .equities.neutral_allocator import run_neutral_enhancement_study
 from .equities.neutral_risk_overlay import run_neutral_overlay_audit_study
 from .equities.quote_reconcile import run_quote_reconcile_audit_study
+from .equities.rebalance_timing_audit import run_rebalance_timing_audit_study
 from .equities.regime_diagnostics import run_regime_diagnostics_study
 from .equities.sector_concentration_audit import run_sector_concentration_audit_study
 from .equities.st_delist_audit import run_st_delist_audit_study
@@ -406,6 +408,9 @@ def main(argv: list[str] | None = None) -> int:
     p_sc.add_argument("--capital", type=float, default=20_000_000.0)
     p_sc.add_argument("--top-k-sectors", type=int, default=8)
 
+    p_rt = sub.add_parser("rebalance-timing-audit", help="Run A-share 4-tranche timing-luck & T+1..T+5 lag decay audit")
+    p_rt.add_argument("--capital", type=float, default=20_000_000.0)
+
     p_in = sub.add_parser("intraday-ablate", help="Run Track B intraday Price Action & Microstructure ablation")
     p_in.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_in.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
@@ -526,6 +531,11 @@ def main(argv: list[str] | None = None) -> int:
     p_ed.add_argument("--output-dir", type=Path, default=None)
     p_ed.add_argument("--skip-doctor", action="store_true")
 
+    p_ops = sub.add_parser("daily-ops", help="Run 5-step read-only EOD operations pipeline (doctor/briefing/board/dossier/portal)")
+    p_ops.add_argument("--date", default=None, help="A-share trading date (YYYY-MM-DD)")
+    p_ops.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
+    p_ops.add_argument("--output-dir", type=Path, default=None)
+
     args = parser.parse_args(argv)
     if args.cmd == "equities-study":
         out = run_equities_study(include_biweekly_mid=not args.no_biweekly)
@@ -610,6 +620,11 @@ def main(argv: list[str] | None = None) -> int:
             capital=args.capital,
             top_k_sectors=args.top_k_sectors,
         )
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "rebalance-timing-audit":
+        out = run_rebalance_timing_audit_study(capital=args.capital)
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
@@ -781,6 +796,25 @@ def main(argv: list[str] | None = None) -> int:
                     "html": str(hp),
                     "sealed_experiments": dos["sealed_experiments"],
                     "doctor_status": dos["doctor_status"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+    elif args.cmd == "daily-ops":
+        jp, mp, rep = run_daily_ops_pipeline(
+            as_of_equity_date=args.date,
+            crypto_symbols=tuple(args.symbols),
+            output_dir=args.output_dir,
+            doctor_fn=run_system_doctor,
+        )
+        print(
+            json.dumps(
+                {
+                    "json": str(jp),
+                    "markdown": str(mp),
+                    "overall_status": rep["overall_status"],
+                    "total_elapsed_sec": rep["total_elapsed_sec"],
                 },
                 indent=2,
                 ensure_ascii=False,
