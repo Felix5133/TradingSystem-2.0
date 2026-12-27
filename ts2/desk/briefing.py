@@ -481,6 +481,27 @@ def generate_cross_track_briefing(
                     )
             break
 
+    for r in discovered_runs:
+        if r["track"] == "intraday_exec_stress_2_16":
+            p_es = Path(str(r["path"]))
+            if (p_es / "exec_stress_scenarios.csv").exists():
+                es_df = pd.read_csv(verify_experiment_file(p_es, "exec_stress_scenarios.csv"))
+                s50 = es_df[(es_df["symbol"] == "MULTI") & (es_df["scenario"] == "stop_slip_50bps")]
+                ssw = es_df[(es_df["symbol"] == "MULTI") & (es_df["scenario"] == "combined_exec_swan")]
+                if not s50.empty and not ssw.empty:
+                    audit_badges.append(
+                        dict(
+                            label="赛道 B 4H 执行退化与插针滑点压力 (v2.16)",
+                            experiment_id=str(r["id"]),
+                            summary=(
+                                f"`MULTI` 在 `stop_slip_50bps` 净收益 `{float(s50.iloc[0]['net_return']) * 100:+.2f}%`；"
+                                f"`combined_exec_swan` 净收益 `{float(ssw.iloc[0]['net_return']) * 100:+.2f}%`"
+                                f"（夏普留存 `{float(ssw.iloc[0]['sharpe_retention_vs_base']) * 100:.1f}%`）"
+                            ),
+                        )
+                    )
+            break
+
     report: dict[str, object] = dict(
         generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         deployable=DEPLOYABLE,

@@ -226,6 +226,7 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("loso_sector_impact.csv", "A 股 Top-8 申万行业逐一剔除 (Leave-One-Sector-Out) 税后稳健性压力测试"),
             ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
             ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
+            ("exec_stress_scenarios.csv", "赛道 B 4H 微观趋势与多币核心 8 档极端执行退化/插针滑点压力矩阵"),
             ("production_gate_summary.csv", "跨赛道税后实盘口径袖套配置与硬风控网关汇总 (1x vs 2x 联合摩擦)"),
             ("bootstrap_tail_risk.csv", "2,000 次环形区块自助 (Circular Block Bootstrap) VaR / CVaR / 溃疡指数与年度回撤越界概率"),
             ("joint_friction_retention.csv", "跨赛道配置器 1x vs 2x 联合摩擦夏普留存率与年化拖累对比"),
@@ -648,6 +649,7 @@ python -m ts2.cli sector-concentration-audit
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-carry-stress
+python -m ts2.cli intraday-exec-stress
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum

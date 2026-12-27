@@ -2,7 +2,7 @@
 
 本目录（`d:\交易系统2.0`）实现双赛道统一的深模块量化研究、回测审计与本地离线模拟盘系统 `ts2`，严格以只读方式消费上游 SHA256 校验归档数据，零外部网络依赖、零实盘私钥、全实验批次不可变登记与 `--replica` 双跑逐字节复现。
 
-## 1. 顶层目录布局（截至 v2.15）
+## 1. 顶层目录布局（截至 v2.16）
 
 ```text
 d:\交易系统2.0\
@@ -13,7 +13,7 @@ d:\交易系统2.0\
 ├── ts2/                              # 核心深模块源码包
 │   ├── __init__.py
 │   ├── config.py                     # 只读上游路径契约、交易摩擦常数与安全不变量 (DEPLOYABLE=False)
-│   ├── cli.py                        # 统一 39 子命令入口 (equities-study / capacity-stress / hedge-reality / dividend-ablate / factor-expand / ashare-5m-exec / structural-invariance / st-delist-audit / quote-reconcile-audit / factor-decay-audit / turnover-frontier / regime-diagnostics / neutral-enhance / neutral-overlay-audit / sector-concentration-audit / intraday-ablate / intraday-robustness / intraday-carry-stress / intraday-mtf-exec / intraday-15m-maker / intraday-ts-momentum / production-gate / joint-stress-audit / portfolio-gate / drawdown-anatomy / verify / doctor / portal / paper-init / paper-plan / paper-mark / paper-roll / paper-report / crypto-paper-roll / joint-paper-roll / intraday-preview / crypto-signal-board / briefing / export-dossier)
+│   ├── cli.py                        # 统一 40 子命令入口 (equities-study / capacity-stress / hedge-reality / dividend-ablate / factor-expand / ashare-5m-exec / structural-invariance / st-delist-audit / quote-reconcile-audit / factor-decay-audit / turnover-frontier / regime-diagnostics / neutral-enhance / neutral-overlay-audit / sector-concentration-audit / intraday-ablate / intraday-robustness / intraday-carry-stress / intraday-exec-stress / intraday-mtf-exec / intraday-15m-maker / intraday-ts-momentum / production-gate / joint-stress-audit / portfolio-gate / drawdown-anatomy / verify / doctor / portal / paper-init / paper-plan / paper-mark / paper-roll / paper-report / crypto-paper-roll / joint-paper-roll / intraday-preview / crypto-signal-board / briefing / export-dossier)
 │   ├── data/                         # 共享深模块 1：时点因果只读数据底座 (CausalStore)
 │   │   ├── ashare.py                 # A 股行情/完整 OHLCV/财报/股本/申万行业/三大指数/CH-3/三大宽基 ETF/现金分红双层 SHA256 加载
 │   │   ├── intraday.py               # Binance USD-M 多周期 K 线 (taker_buy_volume/count)、8h 费率 .CHECKSUM 加载与 1h->4h/1d 完备桶重采样
@@ -44,6 +44,7 @@ d:\交易系统2.0\
 │   │   ├── aggregator.py             # 同源订单流单票聚合器 (Single-Vote Flow Aggregator) 与 23 维宏平均经验卡相似度
 │   │   ├── carry.py                  # 严格因果双腿真实摩擦 8h 资金费率套利引擎 (9/21 结算迟滞状态机，i 棒信号 i+1 棒成交)
 │   │   ├── carry_stress.py           # 16m 8H 资金费率套利二维迟滞×冷却期高原网格与极端基差/负费率/ADL 黑天鹅压力审计
+│   │   ├── exec_stress.py            # 16m 4H 微观趋势与多币核心 8 档执行退化/插针滑点压力审计
 │   │   ├── trend.py                  # 无止盈封顶 4H 唐奇安趋势 + 吊灯移动止损 + 零前视微观结构门控引擎
 │   │   ├── mtf_exec.py               # 跨周期 4H 微观趋势信号 + 1H 原生被动回踩限价 Maker 与主动订单流防踏空混合执行引擎
 │   │   ├── maker_reversal.py         # 15m 震荡区间冻结价值区边缘拒绝 + 双边被动驻留 Maker 限价入场与冻结 POC 回归消融引擎
@@ -71,7 +72,7 @@ d:\交易系统2.0\
 │       ├── joint_paper.py            # 跨赛道统一联合离线模拟盘 (production_gate + RiskGuard) 与暗色双 SVG 看板
 │       ├── briefing.py               # 双赛道时点因果联合研究与风控简报生成器 (Markdown + JSON，零外链)
 │       └── portal.py                 # 双跑 SHA256 指纹自动折叠配对门户 (portal.html)、置顶旗舰记分卡与净值+水下回撤双 SVG 看板
-├── tests/                            # 78 项覆盖阶段 1–18 深模块外部契约与防前视不变性的自动化回归测试
+├── tests/                            # 84 项覆盖阶段 1–19 深模块外部契约与防前视不变性的自动化回归测试
 │   ├── test_phase1_data_and_audit.py
 │   ├── test_phase2_equities.py
 │   ├── test_phase3_intraday.py
@@ -89,7 +90,8 @@ d:\交易系统2.0\
 │   ├── test_phase15_v212_joint_paper_and_turnover_frontier.py
 │   ├── test_phase16_v213_regime_and_joint_stress.py
 │   ├── test_phase17_v214_neutral_overlay_and_crypto_board.py
-│   └── test_phase18_v215_sector_loso_and_dossier.py
+│   ├── test_phase18_v215_sector_loso_and_dossier.py
+│   └── test_phase19_v216_intraday_exec_stress.py
 ├── docs/                             # 因子蓝图、架构文档、技术规范与阶段审计日志
 │   ├── EFFECTIVE_FACTORS_AND_INDICATORS.md
 │   ├── ARCHITECTURE_2_0.md
@@ -106,10 +108,10 @@ d:\交易系统2.0\
 └── paper_desk/                       # [Git 忽略本地产物] 本地离线模拟盘账本、盯市历史与跨赛道联合简报
 ```
 
-## 2. 全套 39 项 CLI 命令速查
+## 2. 全套 40 项 CLI 命令速查
 
 ```powershell
-# 1. 运行全量 78 项单元与集成测试 / 全局只读上游 SHA256 与实验完整性自检
+# 1. 运行全量 84 项单元与集成测试 / 全局只读上游 SHA256 与实验完整性自检
 python -m pytest -v
 python -m ts2.cli doctor
 
@@ -134,6 +136,7 @@ python -m ts2.cli sector-concentration-audit
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-carry-stress
+python -m ts2.cli intraday-exec-stress
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum

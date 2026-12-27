@@ -58,6 +58,7 @@ from .equities.study import run_equities_study
 from .equities.turnover_frontier import run_turnover_frontier_study
 from .intraday.ablation import run_intraday_ablation
 from .intraday.carry_stress import run_intraday_carry_stress_study
+from .intraday.exec_stress import run_intraday_exec_stress_study
 from .intraday.maker_reversal import run_15m_maker_reversal_study
 from .intraday.mtf_exec import run_mtf_execution_study
 from .intraday.robustness import run_intraday_robustness_study
@@ -420,6 +421,10 @@ def main(argv: list[str] | None = None) -> int:
     p_cs.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_cs.add_argument("--months", nargs="*", default=None)
 
+    p_es = sub.add_parser("intraday-exec-stress", help="Run 16m 4H trend & multi-crypto execution-degradation/wick-slippage stress audit")
+    p_es.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
+    p_es.add_argument("--months", nargs="*", default=None)
+
     p_mtf = sub.add_parser("intraday-mtf-exec", help="Run 16m 4H-Signal + 1H-Micro pullback Maker / Hybrid execution study")
     p_mtf.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_mtf.add_argument("--months", nargs="*", default=None)
@@ -631,6 +636,12 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "intraday-carry-stress":
         months = tuple(args.months) if args.months else None
         out = run_intraday_carry_stress_study(symbols=tuple(args.symbols), months=months)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "intraday-exec-stress":
+        months = tuple(args.months) if args.months else None
+        out = run_intraday_exec_stress_study(symbols=tuple(args.symbols), months=months)
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))

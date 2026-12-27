@@ -49,6 +49,7 @@ python -m ts2.cli sector-concentration-audit
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-carry-stress
+python -m ts2.cli intraday-exec-stress
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum

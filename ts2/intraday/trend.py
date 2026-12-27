@@ -51,6 +51,8 @@ def simulate_4h_trend_micro(
     risk_per_trade_frac: float = 0.012,
     max_leverage: float = 2.0,
     cost_mult: float = 1.0,
+    extra_stop_slip_bps: float = 0.0,
+    entry_delay_bars: int = 0,
     shared_cache: dict[tuple[int, str], dict[str, object]] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Simulate uncapped 4H trend-following with ratcheting Chandelier ATR stop and optional TS2 microstructure gate.
@@ -65,7 +67,7 @@ def simulate_4h_trend_micro(
     cost_rate = _taker_cost_rate(cost_mult)
     equity = peak = float(initial_capital)
     pos: _TrendPos | None = None
-    pending_entry: tuple[str, int, float] | None = None  # (side, signal_time, signal_atr)
+    pending_entry: tuple[str, int, float, int] | None = None  # (side, signal_time, signal_atr, wait_bars)
     pending_tighten_sl: float | None = None
 
     ledger_rows: list[tuple] = []
@@ -106,6 +108,9 @@ def simulate_4h_trend_micro(
             sl_hit = (b_low <= pos.trail_sl) if pos.side == "buy" else (b_high >= pos.trail_sl)
             if sl_hit:
                 fill_px = min(b_open, pos.trail_sl) if pos.side == "buy" else max(b_open, pos.trail_sl)
+                if extra_stop_slip_bps > 0.0:
+                    slip = float(extra_stop_slip_bps) / 10_000.0
+                    fill_px = fill_px * max(1.0 - slip, 1e-6) if pos.side == "buy" else fill_px * (1.0 + slip)
                 leg_notional = pos.notional * (fill_px / pos.entry)
                 fee = leg_notional * cost_rate
                 gross_pnl = pos.notional * sign * (fill_px - pos.entry) / pos.entry
@@ -153,28 +158,31 @@ def simulate_4h_trend_micro(
 
         # 2) Execute pending next-bar open entry signaled at bar `i-1` (`signal_time < b_ts`)
         elif pending_entry is not None:
-            p_side, p_sig_ts, p_atr = pending_entry
-            pending_entry = None
-            if b_open > 0 and p_atr > 0:
-                stop_dist = chandelier_atr_mult * p_atr
-                init_sl = (b_open - stop_dist) if p_side == "buy" else (b_open + stop_dist)
-                if init_sl > 0:
-                    risk_pct = stop_dist / b_open
-                    notional = min(equity * max_leverage, (equity * risk_per_trade_frac) / max(risk_pct, 1e-6))
-                    fee = notional * cost_rate
-                    equity -= fee
-                    bar_cost += fee
-                    pos = _TrendPos(
-                        side=p_side,
-                        entry=b_open,
-                        init_sl=init_sl,
-                        trail_sl=init_sl,
-                        extreme_px=b_high if p_side == "buy" else b_low,
-                        signal_time=p_sig_ts,
-                        entry_time=b_ts,
-                        notional=notional,
-                        costs_paid=fee,
-                    )
+            p_side, p_sig_ts, p_atr, wait_bars = pending_entry
+            if wait_bars > 0:
+                pending_entry = (p_side, p_sig_ts, p_atr, wait_bars - 1)
+            else:
+                pending_entry = None
+                if b_open > 0 and p_atr > 0:
+                    stop_dist = chandelier_atr_mult * p_atr
+                    init_sl = (b_open - stop_dist) if p_side == "buy" else (b_open + stop_dist)
+                    if init_sl > 0:
+                        risk_pct = stop_dist / b_open
+                        notional = min(equity * max_leverage, (equity * risk_per_trade_frac) / max(risk_pct, 1e-6))
+                        fee = notional * cost_rate
+                        equity -= fee
+                        bar_cost += fee
+                        pos = _TrendPos(
+                            side=p_side,
+                            entry=b_open,
+                            init_sl=init_sl,
+                            trail_sl=init_sl,
+                            extreme_px=b_high if p_side == "buy" else b_low,
+                            signal_time=p_sig_ts,
+                            entry_time=b_ts,
+                            notional=notional,
+                            costs_paid=fee,
+                        )
 
         peak = max(peak, equity)
         bar_ret = 0.0 if i == 0 else (equity / prev_eq - 1.0)
@@ -208,6 +216,9 @@ def simulate_4h_trend_micro(
                         pending_tighten_sl = b_close - 2.0 * b_atr
                     elif pos.side == "sell" and div == "bullish":
                         pending_tighten_sl = b_close + 2.0 * b_atr
+            continue
+
+        if pending_entry is not None:
             continue
 
         prior_hi = float(base_df["high"].iloc[i - donchian_entry : i].max())
@@ -251,7 +262,7 @@ def simulate_4h_trend_micro(
                 if recent_f < -0.0006:
                     continue
 
-        pending_entry = ("buy" if break_up else "sell", b_ts, b_atr)
+        pending_entry = ("buy" if break_up else "sell", b_ts, b_atr, max(int(entry_delay_bars), 0))
 
     # Mark-to-market open position at final close
     if pos is not None:
