@@ -24,6 +24,7 @@ from .data.ashare import (
     load_qlib_st_intervals,
     sha256_file,
     verify_experiment_file,
+    verify_gap_archive_manifest,
 )
 from .desk.briefing import generate_cross_track_briefing
 from .desk.paper import (
@@ -35,13 +36,14 @@ from .desk.paper import (
     run_paper_plan,
 )
 from .desk.portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
-from .desk.walkforward import roll_paper_book_walkforward
+from .desk.walkforward import build_paper_book_dashboard, roll_paper_book_walkforward
 from .equities.capacity import DEFAULT_SLEEVE_CAPITALS, run_capacity_stress_study
 from .equities.dividend_alpha import run_dividend_factor_ablation_study
 from .equities.factor_expansion import run_factor_expansion_study
 from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_reality_study
 from .equities.intraday_exec_audit import DEFAULT_EXEC_AUDIT_CAPITAL, run_ashare_5m_execution_audit
 from .equities.neutral_allocator import run_neutral_enhancement_study
+from .equities.quote_reconcile import run_quote_reconcile_audit_study
 from .equities.st_delist_audit import run_st_delist_audit_study
 from .equities.structural_invariance import run_structural_invariance_study
 from .equities.study import run_equities_study
@@ -266,6 +268,19 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
                 raise ValueError(f"Baostock ST SHA256 mismatch: {fpath}")
             baostock_st_verified += 1
 
+    boundary_verified = 0
+    if (paths.boundary_dir / "manifest.json").exists():
+        b_manifest = json.loads((paths.boundary_dir / "manifest.json").read_bytes())
+        for key, meta in sorted(b_manifest.items()):
+            pq_p = paths.boundary_dir / f"{key}.parquet"
+            if not pq_p.exists() or sha256_file(pq_p) != str(meta["sha256"]):
+                raise ValueError(f"boundary snapshot SHA256 mismatch: {pq_p}")
+            boundary_verified += 1
+
+    gap_verified = 0
+    if (paths.gap_dir / "manifest.json").exists():
+        gap_verified = verify_gap_archive_manifest(paths)
+
     # 2) Verify all Binance Vision raw zip `.CHECKSUM` pairs
     binance_zips = sorted(paths.crypto_raw_root.glob("*.zip"))
     for zp in binance_zips:
@@ -306,6 +321,8 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
         "r3_sector_snapshots_verified": r3_sector_verified,
         "qlib_st_intervals_verified": qlib_st_verified,
         "baostock_st_files_verified": baostock_st_verified,
+        "boundary_snapshots_verified": boundary_verified,
+        "gap_patch_files_verified": gap_verified,
         "ch3_months_verified": len(ch3_df),
         "industry_rows_verified": len(ind_df),
         "binance_raw_zips_verified": len(binance_zips),
@@ -340,6 +357,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p_st = sub.add_parser("st-delist-audit", help="Run A-share ST blindspot cross-audit & delisting writeoff stress study")
     p_st.add_argument("--capital", type=float, default=20_000_000.0)
+
+    p_qr = sub.add_parser("quote-reconcile-audit", help="Run A-share monthly-boundary independent quote reconciliation audit")
+    p_qr.add_argument("--capital", type=float, default=20_000_000.0)
 
     p_ne = sub.add_parser("neutral-enhance", help="Run after-tax discrete IC/IM dynamic band residual-downvol & RF cash study")
     p_ne.add_argument("--capital", type=float, default=20_000_000.0)
@@ -414,7 +434,11 @@ def main(argv: list[str] | None = None) -> int:
     p_pr.add_argument("--end", default="2026-09-30")
     p_pr.add_argument("--preset", default="ts2_all4_dual_hedged_ic_im", choices=sorted(TS2_PAPER_PRESETS))
     p_pr.add_argument("--capital", type=float, default=20_000_000.0)
+    p_pr.add_argument("--accrue-rf-cash", action="store_true", help="Accrue lagged CH-3 risk-free interest on free margin cash")
     p_pr.add_argument("--no-overwrite", action="store_true")
+
+    p_prep = sub.add_parser("paper-report", help="Rebuild zero-external-link dark HTML dashboard for a local paper book")
+    p_prep.add_argument("book_dir", type=Path)
 
     p_ip = sub.add_parser("intraday-preview", help="Preview causal intraday PA + Microstructure diagnostic card")
     p_ip.add_argument("--symbol", default="BTCUSDT")
@@ -466,6 +490,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "st-delist-audit":
         out = run_st_delist_audit_study(capital=args.capital)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "quote-reconcile-audit":
+        out = run_quote_reconcile_audit_study(capital=args.capital)
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
@@ -567,9 +596,13 @@ def main(argv: list[str] | None = None) -> int:
             end_date=args.end,
             preset=args.preset,
             capital=args.capital,
+            accrue_rf_cash=args.accrue_rf_cash,
             overwrite=not args.no_overwrite,
         )
         print(json.dumps({"nav_csv": str(nav_p), "markdown": str(md_p), "summary": summ}, indent=2, ensure_ascii=False))
+    elif args.cmd == "paper-report":
+        dp = build_paper_book_dashboard(args.book_dir)
+        print(json.dumps({"paper_dashboard": str(dp)}, ensure_ascii=False))
     elif args.cmd == "intraday-preview":
         m_tup = tuple(args.months) if args.months else None
         card = preview_intraday_signal(args.symbol, args.interval, months=m_tup)

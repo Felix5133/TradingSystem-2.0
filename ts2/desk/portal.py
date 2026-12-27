@@ -208,6 +208,9 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("st_source_cross_audit.csv", "A 股 ST 风险警示三源交叉核验汇总 (主面板 vs Qlib vs Baostock)"),
             ("st_blindspot_codes.csv", "主面板 ST 标签漏标盲区个股清单"),
             ("st_delist_stress_summary.csv", "四市值带与 2000 万税后中性组合 ST 屏蔽及极端退市核销 (-50%/-80%/-100%) 压力测试"),
+            ("quote_reconcile_by_date.csv", "A 股 2020–2025 月首/月末独立第三方行情报价逐日交叉对账表"),
+            ("quote_reconcile_outliers.csv", "月边界独立行情超阈值 (>50bps) 报价偏差个股明细"),
+            ("quote_reconcile_portfolio_impact.csv", "独立第三方月边界报价替换对四档旗舰与 2000 万税后中性组合净值/夏普影响核验"),
             ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
             ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
             ("production_gate_summary.csv", "跨赛道税后实盘口径袖套配置与硬风控网关汇总 (1x vs 2x 联合摩擦)"),
@@ -475,6 +478,7 @@ python -m ts2.cli factor-expand
 python -m ts2.cli ashare-5m-exec
 python -m ts2.cli structural-invariance
 python -m ts2.cli st-delist-audit
+python -m ts2.cli quote-reconcile-audit
 python -m ts2.cli neutral-enhance
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
@@ -486,7 +490,8 @@ python -m ts2.cli production-gate
 python -m ts2.cli portfolio-gate --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt;
 python -m ts2.cli drawdown-anatomy --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt; --gate-exp experiments/&lt;GATE_UUID&gt;
 python -m ts2.cli verify experiments/&lt;RUN1&gt; --replica experiments/&lt;RUN2&gt;
-python -m ts2.cli paper-roll paper_desk/ts2_2026_walkforward_2000w --start 2026-01-01 --end 2026-09-30 --capital 20000000
+python -m ts2.cli paper-roll paper_desk/ts2_2026_walkforward_2000w --start 2026-01-01 --end 2026-09-30 --capital 20000000 --accrue-rf-cash
+python -m ts2.cli paper-report paper_desk/ts2_2026_walkforward_2000w
 python -m ts2.cli briefing --date 2026-09-30</pre></div>
 </div></body></html>"""
     target.write_text(html, encoding="utf8")

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime, timezone
 from hashlib import sha256
+from html import escape
 import json
 from math import sqrt
 from pathlib import Path
@@ -154,7 +155,12 @@ def _build_walkforward_report_markdown(
         f"- **回放区间**：`{summary['start_date']}` 至 `{summary['end_date']}`（共 `{summary['trading_days']}` 个交易日，区间调仓 `{summary['rebalance_count']}` 次）",
         f"- **资金与净值**：初始本金 **`{float(summary['initial_capital']):,.2f}` 元** → 期末总权益 **`{float(summary['ending_equity']):,.2f}` 元**（累计净收益率 **`{float(summary['cum_return']) * 100:+.2f}%`**）",
         f"- **风险调整收益**：年化波动率 `{float(summary['vol_ann']) * 100:.2f}%` ｜ 年化夏普比率 **`{float(summary['sharpe_ann']):.2f}`** ｜ 最大水下回撤 **`{float(summary['max_drawdown']) * 100:.2f}%`**",
-        f"- **执行与摩擦**：累计委托 `{summary['total_orders']}` 笔 ｜ 累计预估交易摩擦 **`{float(summary['total_est_fees']):,.2f}` 元**",
+        f"- **执行与摩擦**：累计委托 `{summary['total_orders']}` 笔 ｜ 累计预估交易摩擦 **`{float(summary['total_est_fees']):,.2f}` 元**"
+        + (
+            f" ｜ 自由现金滞后无风险计息 **`+{float(summary.get('total_rf_interest_cny', 0.0)):,.2f}` 元**"
+            if bool(summary.get("accrue_rf_cash", False))
+            else ""
+        ),
         f"- **保证金与风控告警**：峰值期指保证金占用率 `{float(summary['peak_margin_utilization']) * 100:.2f}%` ｜ 风控告警触发天数 `{summary['alert_days']}` 天",
         f"- **期末资产结构（`{final_snap['mark_date']}`）**：现金 `{float(final_snap['cash']):,.2f}` 元 ｜ "
         f"股票多头 `{final_snap['stock_positions']}` 只（市值 `{float(final_snap['stock_market_value']):,.2f}` 元，浮盈 `{float(final_snap['stock_unrealized_pnl']):+,.2f}` 元） ｜ "
@@ -226,6 +232,7 @@ def simulate_paper_walkforward_frames(
     signal_dates: pd.DatetimeIndex,
     futures_plans_by_date: dict[pd.Timestamp, list[dict[str, object]]] | None = None,
     hedge_planner_fn: HedgePlannerFn | None = None,
+    rf_monthly_series: pd.Series | None = None,
     overwrite: bool = True,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, object]]:
     """Pure data-driven multi-period paper rebalance & daily joint stock/IC/IM mark-to-market simulator."""
@@ -277,15 +284,41 @@ def simulate_paper_walkforward_frames(
         pd.Timestamp(k): list(v) for k, v in (futures_plans_by_date or {}).items()
     }
 
+    # Prepare strictly lagged monthly risk-free lookup (period -> monthly rf rate)
+    rf_period_ser: pd.Series | None = None
+    if rf_monthly_series is not None and not rf_monthly_series.empty:
+        rf_clean = rf_monthly_series.dropna().astype(float).sort_index()
+        if not rf_clean.empty:
+            p_idx = pd.to_datetime(rf_clean.index).to_period("M")
+            rf_period_ser = pd.Series(rf_clean.to_numpy(dtype=float), index=p_idx)
+            rf_period_ser = rf_period_ser[~rf_period_ser.index.duplicated(keep="last")].sort_index()
+
     rebalance_rows: list[dict[str, object]] = []
     nav_rows: list[dict[str, object]] = []
     last_snap: dict[str, object] = {}
+    total_rf_interest_cny = 0.0
 
-    for dt in cal_idx:
+    for day_i, dt in enumerate(cal_idx):
         ts_dt = pd.Timestamp(dt)
         stock_closes = _extract_day_prices(close_mat, ts_dt)
         index_closes = _extract_day_prices(idx_mat, ts_dt)
         rebalanced_today = False
+
+        # Accrue strictly lagged prior-month risk-free interest on free unencumbered cash
+        if rf_period_ser is not None and day_i > 0:
+            cur_period = ts_dt.to_period("M")
+            prior_rf = rf_period_ser.loc[rf_period_ser.index < cur_period]
+            if not prior_rf.empty:
+                rf_mon = float(prior_rf.iloc[-1])
+                if np.isfinite(rf_mon) and rf_mon > 0.0:
+                    pre_mark = compute_paper_mark_snapshot(book_now, stock_closes, index_closes, ts_dt)
+                    free_cash = max(float(book_now["cash"]) - float(pre_mark["futures_margin_required"]), 0.0)
+                    daily_rf = (1.0 + rf_mon) ** (1.0 / 21.0) - 1.0
+                    rf_interest = free_cash * daily_rf
+                    if rf_interest > 0.0:
+                        book_now["cash"] = round(float(book_now["cash"]) + rf_interest, 2)
+                        total_rf_interest_cny += rf_interest
+                        book_json.write_text(json.dumps(book_now, indent=2, ensure_ascii=False), encoding="utf8")
 
         if ts_dt in sig_set and ts_dt in scored_by_date and not scored_by_date[ts_dt].empty:
             book_pre = load_paper_book(book_dir)
@@ -467,10 +500,13 @@ def simulate_paper_walkforward_frames(
         max_drawdown=round(float(nav_df["drawdown"].min()), 6),
         peak_margin_utilization=round(float(nav_df["margin_utilization"].max()), 4),
         alert_days=int((nav_df["alerts"].astype(str) != "").sum()),
+        accrue_rf_cash=bool(rf_period_ser is not None),
+        total_rf_interest_cny=round(float(total_rf_interest_cny), 2),
     )
 
     md_text = _build_walkforward_report_markdown(summary_dict, nav_df, rebal_df, last_snap)
     report_md.write_text(md_text, encoding="utf8")
+    dash_html = build_paper_book_dashboard(book_dir)
 
     _append_audit(
         book_dir,
@@ -481,11 +517,133 @@ def simulate_paper_walkforward_frames(
             trading_days=summary_dict["trading_days"],
             rebalance_count=summary_dict["rebalance_count"],
             ending_equity=summary_dict["ending_equity"],
+            accrue_rf_cash=summary_dict["accrue_rf_cash"],
+            total_rf_interest_cny=summary_dict["total_rf_interest_cny"],
             nav_csv_sha256=sha256(nav_csv.read_bytes()).hexdigest(),
             report_md_sha256=sha256(report_md.read_bytes()).hexdigest(),
+            dashboard_html_sha256=sha256(dash_html.read_bytes()).hexdigest(),
         ),
     )
     return nav_df, rebal_df, summary_dict
+
+
+def build_paper_book_dashboard(book_dir: Path) -> Path:
+    """Render a zero-external-link dark HTML operations dashboard (`paper_dashboard.html`) for a local paper book."""
+    from .portal import _df_to_html_table, _fmt_num, _fmt_pct, _svg_drawdown_chart, _svg_equity_chart
+
+    book_dir = Path(book_dir)
+    nav_csv = book_dir / "nav_history.csv"
+    if not nav_csv.exists():
+        raise FileNotFoundError(f"missing nav_history.csv in {book_dir}")
+    book = load_paper_book(book_dir)
+    nav_df = pd.read_csv(nav_csv)
+    if nav_df.empty:
+        raise ValueError(f"empty nav_history.csv in {book_dir}")
+
+    eq_ser = nav_df["total_equity"].astype(float)
+    norm_eq = (eq_ser / max(float(book["initial_capital"]), 1e-9)).reset_index(drop=True)
+    dd_ser = nav_df["drawdown"].astype(float).reset_index(drop=True)
+    eq_svg = _svg_equity_chart({str(book["preset"]): norm_eq})
+    dd_svg = _svg_drawdown_chart({str(book["preset"]): dd_ser})
+
+    ending_eq = float(eq_ser.iloc[-1])
+    cum_ret = float(nav_df["cum_return"].iloc[-1])
+    max_dd = float(dd_ser.min())
+    peak_mu = float(nav_df["margin_utilization"].astype(float).max()) if "margin_utilization" in nav_df.columns else 0.0
+    cur_exp = float(nav_df["net_market_exposure"].astype(float).iloc[-1]) if "net_market_exposure" in nav_df.columns else 0.0
+    if "daily_return" in nav_df.columns and len(nav_df) >= 2:
+        dr = nav_df["daily_return"].astype(float).to_numpy()
+        sd = float(np.std(dr, ddof=1))
+        sharpe_ann = float(np.mean(dr) / sd * sqrt(252.0)) if sd > 1e-12 else 0.0
+    else:
+        sharpe_ann = 0.0
+
+    positions = dict(book.get("positions") or {})
+    pos_rows = []
+    for code, info in sorted(positions.items()):
+        sh = int(info.get("shares", 0))
+        cp = float(info.get("cost_price", 0.0))
+        pos_rows.append(
+            dict(
+                code=str(code),
+                band=str(info.get("band", "-")),
+                industry=str(info.get("industry", "-")),
+                shares=sh,
+                cost_price=round(cp, 2),
+                cost_value=round(sh * cp, 2),
+            )
+        )
+    pos_df = pd.DataFrame(pos_rows)
+    if not pos_df.empty:
+        pos_df = pos_df.sort_values("cost_value", ascending=False).head(30).reset_index(drop=True)
+
+    fut_list = list(book.get("futures_shorts") or [])
+    fut_rows = []
+    fut_notional_tot = 0.0
+    for leg in fut_list:
+        lots = int(leg.get("short_lots", 0))
+        px = float(leg.get("entry_index_close", 0.0))
+        mult = float(leg.get("multiplier_cny", 200.0))
+        notional = lots * px * mult
+        fut_notional_tot += notional
+        fut_rows.append(
+            dict(
+                contract=str(leg.get("contract", "-")),
+                index_code=str(leg.get("index_code", "-")),
+                short_lots=lots,
+                entry_index_close=round(px, 2),
+                notional_cny=round(notional, 2),
+                opened_date=str(leg.get("opened_date", "-")),
+            )
+        )
+    fut_df = pd.DataFrame(fut_rows)
+
+    reb_html = ""
+    reb_csv = book_dir / "roll_rebalances.csv"
+    if reb_csv.exists():
+        reb_df = pd.read_csv(reb_csv)
+        if not reb_df.empty:
+            reb_html = f'<div class="panel"><h2>2. 历次换月调仓与期指结算明细</h2>{_df_to_html_table(reb_df, max_rows=30)}</div>'
+
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    preset_lbl = escape(str(book["preset"]))
+    start_lbl = escape(str(nav_df["mark_date"].iloc[0]))
+    end_lbl = escape(str(nav_df["mark_date"].iloc[-1]))
+
+    html = f"""<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8" />
+<title>TS2 模拟盘看板 · {preset_lbl}</title>
+<style>
+:root{{--bg:#0b1120;--panel:#111827;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--ok:#34d399}}
+body{{margin:0;padding:24px;background:var(--bg);color:var(--text);font:13.5px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}}
+.wrap{{max-width:1280px;margin:0 auto}}h1{{margin:0 0 6px;font-size:22px}}h2{{margin:0 0 12px;font-size:16px;color:var(--accent)}}
+.sub{{color:var(--muted);font-size:12.5px;margin-bottom:16px}}
+.cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:16px}}
+.card{{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 16px}}
+.card-k{{color:var(--muted);font-size:12px;font-weight:600}}.card-v{{color:var(--ok);font-size:22px;font-weight:700;margin:4px 0}}
+.card-d{{color:#cbd5e1;font-size:12px}}
+.panel{{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px;overflow-x:auto}}
+table{{border-collapse:collapse;width:100%;font-size:12.5px;white-space:nowrap}}
+th,td{{border-bottom:1px solid var(--border);padding:7px 10px;text-align:right}}
+th{{background:#0f172a;color:#cbd5e1}}td:first-child,th:first-child,td:nth-child(2),th:nth-child(2),td:nth-child(3),th:nth-child(3){{text-align:left}}
+code{{background:#1e293b;padding:2px 6px;border-radius:4px}}
+</style></head><body><div class="wrap">
+<h1>交易系统 2.0 · 本地离线模拟盘运营看板 <code>{preset_lbl}</code></h1>
+<div class="sub">区间：{start_lbl} 至 {end_lbl}（共 {len(nav_df)} 交易日）｜ 生成时间：{now_str} ｜ 模式：OFFLINE_PAPER_ONLY（deployable=False，零外链）</div>
+<div class="cards">
+<div class="card"><div class="card-k">期末总权益 / 累计净收益</div><div class="card-v">{ending_eq:,.0f} 元</div><div class="card-d">初始本金 {float(book['initial_capital']):,.0f} 元 ｜ 累计 {_fmt_pct(cum_ret)}</div></div>
+<div class="card"><div class="card-k">年化夏普 / 最大水下回撤</div><div class="card-v">{_fmt_num(sharpe_ann, 2)}</div><div class="card-d">最大回撤 {_fmt_pct(max_dd)} ｜ 现金 {float(book['cash']):,.0f} 元</div></div>
+<div class="card"><div class="card-k">峰值保证金占用率 / 期末净敞口</div><div class="card-v">{peak_mu * 100:.1f}%</div><div class="card-d">期末净市场敞口 {_fmt_pct(cur_exp)}</div></div>
+<div class="card"><div class="card-k">当前股票持仓 / 期指空头名义</div><div class="card-v">{len(positions)} 只</div><div class="card-d">活跃期指空头名义 {fut_notional_tot:,.0f} 元（{len(fut_list)} 条合约腿）</div></div>
+</div>
+<div class="panel"><h2>1. 归一化净值曲线与水下回撤曲线</h2>{eq_svg}<div style="margin-top:12px">{dd_svg}</div></div>
+{reb_html}
+<div class="panel"><h2>3. 当前股票多头持仓（Top-30，按成本市值降序）</h2>{_df_to_html_table(pos_df, max_rows=30)}</div>
+<div class="panel"><h2>4. 活跃股指期货空头对冲腿（200 元/点整手）</h2>{_df_to_html_table(fut_df, max_rows=10)}</div>
+</div></body></html>"""
+    out = book_dir / "paper_dashboard.html"
+    out.write_text(html, encoding="utf8")
+    return out
 
 
 def roll_paper_book_walkforward(
@@ -495,6 +653,7 @@ def roll_paper_book_walkforward(
     end_date: str = "2026-09-30",
     preset: str = "ts2_all4_dual_hedged_ic_im",
     capital: float = 20_000_000.0,
+    accrue_rf_cash: bool = False,
     overwrite: bool = True,
     paths: DataPaths | None = None,
 ) -> tuple[Path, Path, dict[str, object]]:
@@ -577,6 +736,7 @@ def roll_paper_book_walkforward(
         capital=capital,
         signal_dates=sig_dates,
         hedge_planner_fn=_pit_hedge_planner,
+        rf_monthly_series=(ds.ch3["rf_mon"] if accrue_rf_cash else None),
         overwrite=overwrite,
     )
     return book_dir / "nav_history.csv", book_dir / "roll_report.md", summary_dict

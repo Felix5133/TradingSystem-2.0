@@ -148,3 +148,11 @@ class DataPaths:
     @property
     def gap_hf_dir(self) -> Path:
         return self.ashare_root / "gap_hf"
+
+    @property
+    def boundary_dir(self) -> Path:
+        return self.ashare_root / "boundary"
+
+    @property
+    def gap_dir(self) -> Path:
+        return self.ashare_root / "gap"

@@ -324,6 +324,26 @@ def generate_cross_track_briefing(
                     )
             break
 
+    for r in discovered_runs:
+        if r["track"] == "equities_quote_reconcile_2_10":
+            p_qr = Path(str(r["path"]))
+            if (p_qr / "quote_reconcile_by_date.csv").exists() and (p_qr / "quote_reconcile_portfolio_impact.csv").exists():
+                qd = pd.read_csv(verify_experiment_file(p_qr, "quote_reconcile_by_date.csv"))
+                qi = pd.read_csv(verify_experiment_file(p_qr, "quote_reconcile_portfolio_impact.csv"))
+                n_row = qi[qi["portfolio_line"] == "neutral_dual_20m"]
+                if not qd.empty and not n_row.empty:
+                    c_exact = float(qd["close_exact_1bp_pct"].mean()) * 100.0
+                    sr_ret = float(n_row.iloc[0]["sharpe_retention"]) * 100.0
+                    corr_v = float(n_row.iloc[0]["daily_return_corr"])
+                    audit_badges.append(
+                        dict(
+                            label="A 股月边界独立行情交叉对账 (v2.10)",
+                            experiment_id=str(r["id"]),
+                            summary=f"{len(qd)} 个月边界收盘 1bp 精确一致率 `{c_exact:.2f}%`；独立报价替换后 20M 中性线夏普留存 `{sr_ret:.2f}%`（日相关 `{corr_v:.4f}`）",
+                        )
+                    )
+            break
+
     report: dict[str, object] = dict(
         generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         deployable=DEPLOYABLE,

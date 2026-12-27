@@ -664,3 +664,84 @@ def load_baostock_st_daily(paths: DataPaths) -> pd.DataFrame:
         .reset_index(drop=True)
     )
     return combined
+
+
+def verify_gap_archive_manifest(paths: DataPaths) -> int:
+    """Verify SHA256 digests of every JSON patch file listed in `gap/manifest.json`."""
+    manifest_path = paths.gap_dir / "manifest.json"
+    if not manifest_path.exists():
+        raise FileNotFoundError(f"missing gap manifest: {manifest_path}")
+    manifest: dict[str, dict[str, object]] = json.loads(manifest_path.read_bytes())
+    if not manifest:
+        raise ValueError("empty gap manifest")
+
+    verified = 0
+    for fname, meta in sorted(manifest.items()):
+        fpath = paths.gap_dir / fname
+        if not fpath.exists():
+            raise FileNotFoundError(f"missing gap patch file: {fpath}")
+        if sha256_file(fpath) != str(meta["sha256"]):
+            raise ValueError(f"gap patch SHA256 mismatch: {fpath}")
+        verified += 1
+    return verified
+
+
+def load_boundary_snapshots(
+    paths: DataPaths,
+    *,
+    start_date: str = "2020-01-01",
+    end_date: str = "2025-12-31",
+) -> pd.DataFrame:
+    """Load SHA256-verified independent monthly-boundary unadjusted OHLCV snapshots (`boundary/manifest.json`).
+
+    Note: raw `amount` in `boundary/*.parquet` is denominated in 10k CNY (万元) and is converted
+    here to `amount_cny` (元) for exact unit parity with the main execution panel.
+    """
+    manifest_path = paths.boundary_dir / "manifest.json"
+    if not manifest_path.exists():
+        raise FileNotFoundError(f"missing boundary manifest: {manifest_path}")
+    manifest: dict[str, dict[str, object]] = json.loads(manifest_path.read_bytes())
+    if not manifest:
+        raise ValueError("empty boundary manifest")
+
+    t_start = pd.Timestamp(start_date).normalize()
+    t_end = pd.Timestamp(end_date).normalize()
+    frames: list[pd.DataFrame] = []
+    for key, meta in sorted(manifest.items()):
+        dt_key = pd.Timestamp(f"{key[:4]}-{key[4:6]}-{key[6:8]}").normalize()
+        if dt_key < t_start or dt_key > t_end:
+            continue
+        pq_path = paths.boundary_dir / f"{key}.parquet"
+        if not pq_path.exists():
+            raise FileNotFoundError(f"missing boundary parquet: {pq_path}")
+        if sha256_file(pq_path) != str(meta["sha256"]):
+            raise ValueError(f"boundary snapshot SHA256 mismatch: {pq_path}")
+        raw = pd.read_parquet(pq_path)
+        code_6 = raw["symbol"].astype(str).str[:6]
+        valid_mask = code_6.str.fullmatch(r"[036]\d{5}")
+        sub = raw.loc[valid_mask]
+        frames.append(
+            pd.DataFrame(
+                {
+                    "date": pd.to_datetime(sub["time"]).dt.normalize().astype("datetime64[ns]"),
+                    "code": code_6.loc[valid_mask].astype(str),
+                    "open": pd.to_numeric(sub["open"], errors="coerce").astype(float),
+                    "high": pd.to_numeric(sub["high"], errors="coerce").astype(float),
+                    "low": pd.to_numeric(sub["low"], errors="coerce").astype(float),
+                    "close": pd.to_numeric(sub["close"], errors="coerce").astype(float),
+                    "volume": pd.to_numeric(sub["volume"], errors="coerce").astype(float),
+                    "amount_cny": pd.to_numeric(sub["amount"], errors="coerce").astype(float) * 10_000.0,
+                }
+            )
+        )
+
+    if not frames:
+        return pd.DataFrame(columns=["date", "code", "open", "high", "low", "close", "volume", "amount_cny"])
+
+    combined = pd.concat(frames, ignore_index=True)
+    combined = (
+        combined.sort_values(["date", "code"])
+        .drop_duplicates(["date", "code"], keep="last")
+        .reset_index(drop=True)
+    )
+    return combined
