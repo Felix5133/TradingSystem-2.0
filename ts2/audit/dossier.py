@@ -379,6 +379,22 @@ def collect_executive_dossier(
                     "PASS",
                 )
 
+    if "cross_track_joint_scale_audit_2_20" in by_track:
+        r = by_track["cross_track_joint_scale_audit_2_20"]
+        sc = _safe_csv(Path(str(r["path"])), "scale_vehicle_comparison.csv")
+        if sc is not None and not sc.empty:
+            fut_rows = sc[sc["recommended_vehicle"] == "dual_futures_ic_im"]
+            min_fut_label = str(fut_rows.iloc[0]["capital_label"]) if not fut_rows.empty else "—"
+            r20 = sc[sc["capital_label"] == "20M"]
+            sr20 = float(r20.iloc[0]["futures_sharpe"]) if not r20.empty else float(sc.iloc[-1]["futures_sharpe"])
+            _add_row(
+                risk_rows,
+                "跨赛道 5 档资本规模可执行性与起投门槛 (v2.20)",
+                str(r["id"]),
+                f"期指推荐起投门槛 {min_fut_label}，20M 档 `hrp` 期指夏普 {sr20:.3f}",
+                "VERIFIED",
+            )
+
     paper_books = discover_paper_books(paths.paper_root)
 
     return dict(

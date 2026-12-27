@@ -84,3 +84,5 @@
 - **全量不可变实验深度审计（`ts2.audit.ledger_audit`）**：独立核验全部 76 批封印实验与 37 组配对双跑（`76/76`、`37/37` 逐字节一致，`failed_experiments: 0`）。
 - **赛道 B 跨币混合层 48 组参数高原审计（`ts2.intraday.blend_sensitivity`）**：对 `MULTI/4h/vol_adaptive_core` 开展 `vol_lookback_bars × rebalance_every_bars × carry_ann_threshold`（48 组）及 3 组静态零参数对照审计（1x/2x 摩擦均 `48/48` 全正，`CSCV PBO = 0.450`，诚实披露静态等权对比与维持固定基准纪律）。
 - **未来封存集（Sealed Holdout）只读数据准入与防重叠校验器（`ts2.data.ingest_contract`）**：固化已查看研究边界（A 股 `<= 2026-09-30`、加密 `<= 2025-04`），提供 SHA256/`.CHECKSUM`、OHLCV 合法性、时间单调递增与零重叠准入校验（CLI `check-ingest-readiness`，违规返回退出码 `1`）。
+- **跨赛道 5 档资金规模联合可执行性与起投门槛审计（`ts2.risk.joint_scale_audit`）**：在 `2M–50M CNY` 五档规模上对比 `dual_futures_ic_im` 与 `etf_short_512100_510500` 及按规模插值的加密核心（`2M` 宜 ETF 融券，`10M` 达期指推荐门槛 RMSE `0.094`，`20M` 夏普 `2.434`，`50M` 1.5x 滑点夏普 `2.307`）。
+- **四大旗舰月度收益热力日历与水下恢复诊断（`ts2.audit.calendar_report`）**：输出自然年×12 月复利收益日历及最长/平均/当前水下交易日数（`prod_gate/hrp/cost_1x` 最长水下 `37` 日、平均恢复 `8.0` 日）。

@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .audit.calendar_report import export_monthly_calendar_report
 from .audit.dossier import export_executive_dossier
 from .audit.drawdown_anatomy import run_drawdown_anatomy_study
 from .audit.ledger_audit import run_global_experiment_audit
@@ -71,6 +72,7 @@ from .intraday.robustness import run_intraday_robustness_study
 from .intraday.ts_momentum import run_intraday_ts_momentum_study
 from .risk.allocator import ALLOCATION_METHODS
 from .risk.guard import replay_guarded_portfolio
+from .risk.joint_scale_audit import JOINT_SCALE_CAPITALS, run_joint_scale_audit_study
 from .risk.joint_stress import run_joint_stress_audit_study
 from .risk.production_gate import run_production_gate_study
 
@@ -474,6 +476,15 @@ def main(argv: list[str] | None = None) -> int:
     p_js.add_argument("--equities-exp", type=Path, default=None)
     p_js.add_argument("--robustness-exp", type=Path, default=None)
 
+    p_jsa = sub.add_parser("joint-scale-audit", help="Run Cross-Track multi-scale (2M..50M CNY) futures vs ETF-short feasibility audit")
+    p_jsa.add_argument("--capitals", nargs="+", type=float, default=list(JOINT_SCALE_CAPITALS))
+    p_jsa.add_argument("--robustness-exp", type=Path, default=None)
+    p_jsa.add_argument("--equities-exp", type=Path, default=None)
+    p_jsa.add_argument("--n-boot", type=int, default=2000)
+
+    p_cal = sub.add_parser("calendar-report", help="Export 4-flagship monthly return heatmap calendar & underwater recovery report")
+    p_cal.add_argument("--output-dir", type=Path, default=None)
+
     p_da = sub.add_parser("drawdown-anatomy", help="Run Cross-Track Top-5 Drawdown 4-Factor Carino Anatomy & Crisis Stress study")
     p_da.add_argument("--equities-exp", type=Path, required=True)
     p_da.add_argument("--intraday-exp", type=Path, default=None)
@@ -753,6 +764,31 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "joint-scale-audit":
+        out = run_joint_scale_audit_study(
+            capitals=tuple(args.capitals),
+            robustness_exp_dir=args.robustness_exp,
+            equities_exp_dir=args.equities_exp,
+            n_boot=args.n_boot,
+        )
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "calendar-report":
+        jp, mp, hp, rep = export_monthly_calendar_report(output_dir=args.output_dir)
+        build_research_portal()
+        print(
+            json.dumps(
+                {
+                    "json": str(jp),
+                    "markdown": str(mp),
+                    "html": str(hp),
+                    "strategies_included": rep["strategies_included"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
     elif args.cmd == "drawdown-anatomy":
         out = run_drawdown_anatomy_study(
             args.equities_exp,

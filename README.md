@@ -75,6 +75,8 @@ python -m ts2.cli daily-ops --date 2026-09-30
 # 跨资产组合风控网关、税后实盘风险网关、Carino 四因子回撤解剖与离线研究总门户
 python -m ts2.cli production-gate
 python -m ts2.cli joint-stress-audit
+python -m ts2.cli joint-scale-audit
+python -m ts2.cli calendar-report
 python -m ts2.cli portfolio-gate --equities-exp experiments/<EQ_UUID> --intraday-exp experiments/<IN_UUID>
 python -m ts2.cli drawdown-anatomy --equities-exp experiments/<EQ_UUID> --intraday-exp experiments/<IN_UUID> --gate-exp experiments/<GATE_UUID>
 python -m ts2.cli portal

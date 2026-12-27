@@ -234,6 +234,8 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("blend_envelope_summary.csv", "赛道 B 跨币混合层 48 组参数高原包络汇总 (1x vs 2x 摩擦)"),
             ("blend_marginal_summary.csv", "跨币混合层单维度边缘敏感性汇总 (回看窗口 / 再平衡频率 / 费率切换阈值)"),
             ("blend_plateau_grid.csv", "跨币混合层 48 组网格与静态零参数对照全量明细"),
+            ("scale_vehicle_comparison.csv", "跨赛道 5 档资本规模对冲工具胜出对照与最小起投门槛"),
+            ("joint_scale_summary.csv", "跨赛道 5 档资本规模 × 对冲工具 × 配置器全量可执行性矩阵"),
             ("production_gate_summary.csv", "跨赛道税后实盘口径袖套配置与硬风控网关汇总 (1x vs 2x 联合摩擦)"),
             ("bootstrap_tail_risk.csv", "2,000 次环形区块自助 (Circular Block Bootstrap) VaR / CVaR / 溃疡指数与年度回撤越界概率"),
             ("joint_friction_retention.csv", "跨赛道配置器 1x vs 2x 联合摩擦夏普留存率与年化拖累对比"),
@@ -602,6 +604,22 @@ def build_research_portal(paths: DataPaths | None = None, output_path: Path | No
         except Exception:
             pass
 
+    calendar_banner_html = ""
+    c_json_p = paths.paper_root / "ops" / "ts2_monthly_calendar.json"
+    c_html_p = paths.paper_root / "ops" / "ts2_monthly_calendar.html"
+    if c_json_p.exists() and c_html_p.exists():
+        try:
+            cdoc = json.loads(c_json_p.read_text(encoding="utf8"))
+            calendar_banner_html = (
+                '<div class="panel"><h2>四大旗舰月度收益热力日历与水下恢复诊断</h2>'
+                '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">'
+                f'<div>覆盖核心旗舰：<code>{cdoc.get("strategies_included", 0)}</code> 条 ｜ '
+                f'生成时间：<code>{escape(str(cdoc.get("generated_utc", "-")))}</code></div>'
+                '<a href="../paper_desk/ops/ts2_monthly_calendar.html">打开月度收益热力日历</a></div></div>'
+            )
+        except Exception:
+            pass
+
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8" />
@@ -635,6 +653,7 @@ pre{{background:#0f172a;border:1px solid var(--border);border-radius:8px;padding
 <tbody>{paper_rows_html or '<tr><td colspan="8">暂无离线模拟盘账本</td></tr>'}</tbody></table></div>
 {board_banner_html}
 {dossier_banner_html}
+{calendar_banner_html}
 <div class="panel"><h2>3. 标准 CLI 命令速查</h2>
 <pre>python -m pytest -v
 python -m ts2.cli doctor
@@ -659,11 +678,13 @@ python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --incl
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-carry-stress
 python -m ts2.cli intraday-exec-stress
+python -m ts2.cli intraday-blend-sensitivity
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum
 python -m ts2.cli production-gate
 python -m ts2.cli joint-stress-audit
+python -m ts2.cli joint-scale-audit
 python -m ts2.cli portfolio-gate --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt;
 python -m ts2.cli drawdown-anatomy --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt; --gate-exp experiments/&lt;GATE_UUID&gt;
 python -m ts2.cli verify experiments/&lt;RUN1&gt; --replica experiments/&lt;RUN2&gt;
@@ -675,6 +696,8 @@ python -m ts2.cli joint-paper-roll paper_desk/ts2_joint_hrp_2000w --method hrp -
 python -m ts2.cli crypto-signal-board
 python -m ts2.cli briefing --date 2026-09-30
 python -m ts2.cli export-dossier
+python -m ts2.cli calendar-report
+python -m ts2.cli check-ingest-readiness
 python -m ts2.cli daily-ops --date 2026-09-30</pre></div>
 </div></body></html>"""
     target.write_text(html, encoding="utf8")

@@ -2,6 +2,14 @@
 
 from .allocator import ALLOCATION_METHODS, allocate_sleeves, shrunk_covariance
 from .guard import apply_hard_risk_guard, replay_guarded_portfolio
+from .joint_scale_audit import (
+    DEFAULT_ASHARE_ALLOC_RATIO,
+    JOINT_SCALE_CAPITALS,
+    classify_scale_verdict,
+    crypto_scale_cost_multiplier,
+    replay_dual_etf_short_hedged,
+    run_joint_scale_audit_study,
+)
 from .production_gate import (
     INSTITUTIONAL_BUDGET_METHODS,
     PRODUCTION_GATE_METHODS,
@@ -14,15 +22,21 @@ from .production_gate import (
 
 __all__ = [
     "ALLOCATION_METHODS",
+    "DEFAULT_ASHARE_ALLOC_RATIO",
     "INSTITUTIONAL_BUDGET_METHODS",
+    "JOINT_SCALE_CAPITALS",
     "PRODUCTION_GATE_METHODS",
     "align_24x7_crypto_to_trading_sessions",
     "allocate_sleeves",
     "apply_hard_risk_guard",
     "build_production_sleeve_matrices",
+    "classify_scale_verdict",
     "compute_circular_block_bootstrap_tail_risk",
+    "crypto_scale_cost_multiplier",
+    "replay_dual_etf_short_hedged",
     "replay_fixed_budget_guarded_portfolio",
     "replay_guarded_portfolio",
+    "run_joint_scale_audit_study",
     "run_production_gate_study",
     "shrunk_covariance",
 ]
