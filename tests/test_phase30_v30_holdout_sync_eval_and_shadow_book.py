@@ -60,6 +60,26 @@ def _make_synth_binance_1h_zip(symbol: str, month: str, base_px: float = 50000.0
     return zip_bytes, chk_bytes
 
 
+def _make_synth_binance_funding_zip(symbol: str, month: str, rate: float = 0.0001) -> tuple[bytes, bytes]:
+    start = pd.Timestamp(month + "-01", tz="UTC")
+    end = start + pd.offsets.MonthBegin()
+    calc_s = np.arange(int(start.timestamp()), int(end.timestamp()), 8 * 3600, dtype=np.int64)
+    df = pd.DataFrame(
+        {
+            "calc_time": calc_s * 1000,
+            "funding_interval_hours": 8,
+            "last_funding_rate": np.full(len(calc_s), rate, dtype=float),
+        }
+    )
+    csv_bytes = df.to_csv(index=False).encode("utf8")
+    buf = BytesIO()
+    with ZipFile(buf, "w", compression=ZIP_DEFLATED) as zf:
+        zf.writestr(f"{symbol}-fundingRate-{month}.csv", csv_bytes)
+    zip_bytes = buf.getvalue()
+    chk_bytes = f"{sha256(zip_bytes).hexdigest()}  {symbol}-fundingRate-{month}.zip\n".encode("ascii")
+    return zip_bytes, chk_bytes
+
+
 def _write_archive(root: Path, filename: str, zip_bytes: bytes, chk_bytes: bytes) -> None:
     root.mkdir(parents=True, exist_ok=True)
     (root / filename).write_bytes(zip_bytes)
@@ -145,6 +165,40 @@ def test_sync_crypto_holdout_dry_run_and_verified_mock_download(tmp_path: Path) 
             symbols=["BTCUSDT"], months=["2025-05"], include_funding=False, target_dir=bad_dest, paths=paths, fetcher=bad_fetcher
         )
     assert not list(bad_dest.glob("*.part"))
+
+
+def test_sync_and_ingest_readiness_with_funding_rate_archives(tmp_path: Path) -> None:
+    paths = DataPaths(crypto_raw_root=tmp_path / "raw", paper_root=tmp_path / "paper")
+    paths.crypto_raw_root.mkdir(parents=True, exist_ok=True)
+    dest = tmp_path / "staging_funding"
+
+    kz, kc = _make_synth_binance_1h_zip("BTCUSDT", "2025-05", base_px=90000.0)
+    fz, fc = _make_synth_binance_funding_zip("BTCUSDT", "2025-05", rate=0.0001)
+
+    def mixed_fetcher(url: str, timeout: int) -> bytes:
+        if "fundingRate" in url:
+            return fc if url.endswith(".CHECKSUM") else fz
+        return kc if url.endswith(".CHECKSUM") else kz
+
+    res = sync_binance_holdout_archives(
+        symbols=["BTCUSDT"],
+        months=["2025-05"],
+        include_funding=True,
+        target_dir=dest,
+        paths=paths,
+        fetcher=mixed_fetcher,
+    )
+    assert res["downloaded_verified"] == 2
+    assert res["ingest_readiness_verdict"] == "READY_FOR_SEALED_HOLDOUT"
+
+    # Inject overlapping 2025-04 fundingRate archive and ensure REJECTED_OVERLAP
+    fz_old, fc_old = _make_synth_binance_funding_zip("BTCUSDT", "2025-04", rate=0.0001)
+    _write_archive(dest, "BTCUSDT-fundingRate-2025-04.zip", fz_old, fc_old)
+    from ts2.data.ingest_contract import validate_candidate_ingest
+
+    rep = validate_candidate_ingest(dest, asset_class="crypto", interval="1h")
+    assert rep["verdict"] == "REJECTED_OVERLAP"
+    assert rep["overlap_detected"] is True
 
 
 def test_holdout_eval_end_to_end_and_one_shot_consumption_guard(tmp_path: Path) -> None:

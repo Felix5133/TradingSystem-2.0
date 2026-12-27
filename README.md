@@ -4,7 +4,7 @@
 
 ## 核心架构
 
-- **`ts2.data`（时点因果只读数据底座）**：A 股全套行情/完整 OHLCV/财报/股本/申万时点行业/证监会 CSRC 时点行业（`r3_sector`）/直接现金流量表公告库（`r3_filings`）/三大指数/CH-3 因子/三大宽基 ETF（`510300`/`510500`/`512100`）/全市场逐笔现金分红（`r6_dividend`）/调仓日 5 分钟未复权 K 线（`r5_bars`，469 文件组合 SHA256 校验）加载；Binance USD-M 多周期 K 线（含真实 `taker_buy_volume` / `trade_count`）与 8h `fundingRate` `.CHECKSUM` 校验加载，以及 `1h → 4h/1d` 完备桶严格因果重采样。
+- **`ts2.data`（时点因果只读数据底座）**：A 股全套行情/完整 OHLCV/财报/股本/申万时点行业/证监会 CSRC 时点行业（`r3_sector`）/直接现金流量表公告库（`r3_filings`）/三大指数/CH-3 因子/三大宽基 ETF（`510300`/`510500`/`512100`）/全市场逐笔现金分红（`r6_dividend`）/调仓日 5 分钟未复权 K 线（`r5_bars`，469 文件组合 SHA256 校验）加载；Binance USD-M 多周期 K 线（含真实 `taker_buy_volume` / `trade_count`）与 8h `fundingRate` `.CHECKSUM` 校验加载，以及 `1h → 4h/1d` 完备桶严格因果重采样（`ingest_contract` 同时校验 `1h` K 线与 `fundingRate` 防重叠；TS 3.0 首次真实加密独立封存集 `crypto:2025-05..2026-11` 已一次性评估并登记消耗账本，真实裁决 **`HOLDOUT_DEGRADED`**，见 [2026-12-27.md](docs/LOGS/2026-12-27.md)）。
 - **`ts2.equities`（赛道 A：A 股异构正交多因子 2.0）**：
   - 横截面 OLS 残差去共线与双估值锚融合（全配方 `VIF < 1.5`）；
   - `20-50`、`50-100`、`100-200`、`200-500` 亿异构配方 + 10 交易日双周频快变量层 + **二梯队储备因子库（`f_no_dilution_ortho` 净回购缩股、`f_vwap_dev_ortho` VWAP 成本支撑、`f_abn_turn_ortho` 异常换手降温）RankIC HAC 与税后消融（`factor-expand`）**；

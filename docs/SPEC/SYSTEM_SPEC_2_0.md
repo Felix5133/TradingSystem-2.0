@@ -101,3 +101,4 @@
 - **模拟盘 vs 封印研究逐日跟踪误差对账器（`ts2.desk.paper_reconcile`）**：`ts2_crypto_16m_100k` 与 `ts2_joint_hrp_2000w` 均达成 **`EXACT_MATCH`**（`0.00 bps`），`ts2_2026_walkforward_2000w_rf` 日相关 `0.9761`（`WITHIN_TOLERANCE`）。
 - **期指贴水盈亏平衡与保证金率压力审计（`ts2.equities.basis_stress_audit`）**：盈亏平衡平均贴水 `> 13.5%`，相对 `8.35%` 双 ETF 融券切换临界贴水为 **`9.80%`**；`20%` 保证金零截断、`25%` 仅 `14` 次截断。
 - **核心策略参数与安全红线防漂移锁（`ts2.audit.config_lock`）**：规范化 SHA256 快照监控全部不可变配方、摩擦与风控常数，漂移即阻断（退出码 `1`）。
+- **加密 Sealed Holdout 归档准入与首次实证（TS 3.0 方向 1）**：`ts2.data.ingest_contract` 同时校验 Binance Vision `1h` K 线与 `fundingRate`（`calc_time` / `last_funding_rate`）归档，阻断无 K 线与重叠月份；首次真实封存集 `crypto:2025-05..2026-11`（76 份 `.CHECKSUM` 核验归档，主实验 `0d107459b4c249369a96e169e34f8eef` / replica `94683038f0534ab1bb877fdcea1e3b66`）裁决 **`HOLDOUT_DEGRADED`**（`MULTI 1x` `+6.62%` / Sharpe `0.732` / MaxDD `-6.35%`，`2x` Sharpe `0.458`；套利双腿 1x/2x 全正收益低回撤，BTC 趋势腿显著收敛）。该窗口已记录入 `holdout_consumption_ledger.json`，严禁回头调参。

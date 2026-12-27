@@ -31,6 +31,7 @@ NEXT_SEALED_CRYPTO_START_MONTH: str = "2025-05"
 
 _ASHARE_REQ_COLS = {"date", "code", "open", "high", "low", "close"}
 _CRYPTO_ZIP_REQ_COLS = {"open_time", "open", "high", "low", "close", "volume"}
+_CRYPTO_FUNDING_REQ_COLS = {"calc_time", "last_funding_rate"}
 _CRYPTO_MONTH_RE = re.compile(r"(20\d{2}-\d{2})")
 
 
@@ -225,6 +226,7 @@ def _validate_crypto_dir(candidate_dir: Path, seen_crypto_end_month: str) -> dic
     warnings: list[str] = []
     manifest: dict[str, str] = {}
     total_rows = 0
+    kline_rows = 0
     min_ts: int | None = None
     max_ts: int | None = None
     checksum_failed = False
@@ -260,6 +262,47 @@ def _validate_crypto_dir(candidate_dir: Path, seen_crypto_end_month: str) -> dic
             schema_failed = True
             continue
 
+        is_funding = ("-fundingrate-" in zp.name.lower()) or (
+            _CRYPTO_FUNDING_REQ_COLS.issubset(df.columns) and "open_time" not in df.columns
+        )
+        if is_funding:
+            missing_f = sorted(_CRYPTO_FUNDING_REQ_COLS - set(df.columns))
+            if missing_f:
+                errors.append(f"{zp.name}: missing required fundingRate columns {missing_f}")
+                schema_failed = True
+                continue
+            if df.empty:
+                warnings.append(f"{zp.name}: empty fundingRate CSV inside zip")
+                continue
+
+            ct_raw = pd.to_numeric(df["calc_time"], errors="coerce")
+            if ct_raw.isna().any():
+                errors.append(f"{zp.name}: invalid calc_time values")
+                schema_failed = True
+                continue
+            ct_arr = ct_raw.to_numpy(dtype=np.int64)
+            ts_sec = np.where(ct_arr > 10**11, ct_arr // 1000, ct_arr)
+            if np.any(np.diff(ts_sec) <= 0):
+                errors.append(f"{zp.name}: calc_time is not strictly increasing")
+                schema_failed = True
+
+            ov = int(np.sum(ts_sec <= cutoff_ts))
+            if ov > 0:
+                overlap_detected = True
+                overlap_rows += ov
+                errors.append(f"{zp.name}: {ov} funding rows overlap seen boundary ({seen_crypto_end_month})")
+
+            rate_vals = pd.to_numeric(df["last_funding_rate"], errors="coerce")
+            if rate_vals.isna().any() or not np.isfinite(rate_vals.to_numpy(dtype=float)).all():
+                errors.append(f"{zp.name}: non-finite or NaN values in column 'last_funding_rate'")
+                schema_failed = True
+
+            f_min, f_max = int(ts_sec.min()), int(ts_sec.max())
+            min_ts = f_min if min_ts is None else min(min_ts, f_min)
+            max_ts = f_max if max_ts is None else max(max_ts, f_max)
+            total_rows += len(df)
+            continue
+
         missing = sorted(_CRYPTO_ZIP_REQ_COLS - set(df.columns))
         if missing:
             errors.append(f"{zp.name}: missing required columns {missing}")
@@ -291,6 +334,7 @@ def _validate_crypto_dir(candidate_dir: Path, seen_crypto_end_month: str) -> dic
         min_ts = f_min if min_ts is None else min(min_ts, f_min)
         max_ts = f_max if max_ts is None else max(max_ts, f_max)
         total_rows += len(df)
+        kline_rows += len(df)
 
         for be in _check_ohlcv_bounds(df, require_vol_or_amt=False):
             errors.append(f"{zp.name}: {be}")
@@ -329,9 +373,14 @@ def _validate_crypto_dir(candidate_dir: Path, seen_crypto_end_month: str) -> dic
             min_ts = f_min if min_ts is None else min(min_ts, f_min)
             max_ts = f_max if max_ts is None else max(max_ts, f_max)
             total_rows += len(df)
+            kline_rows += len(df)
             for be in _check_ohlcv_bounds(df, require_vol_or_amt=False):
                 errors.append(f"{fp.name}: {be}")
                 schema_failed = True
+
+    if total_rows > 0 and kline_rows == 0:
+        errors.append("no kline OHLCV rows found (only fundingRate archives present)")
+        schema_failed = True
 
     if checksum_failed:
         verdict = "REJECTED_CHECKSUM"
