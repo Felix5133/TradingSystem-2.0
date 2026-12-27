@@ -88,6 +88,8 @@
 - **四大旗舰月度收益热力日历与水下恢复诊断（`ts2.audit.calendar_report`）**：输出自然年×12 月复利收益日历及最长/平均/当前水下交易日数（`prod_gate/hrp/cost_1x` 最长水下 `37` 日、平均恢复 `8.0` 日）。
 - **跨赛道滚动策略漂移与下行 CUSUM 衰减监测（`ts2.risk.drift_monitor`）**：严格零前视扩张残差 CUSUM 精准命中 `2024-02-05` 与 `2026-06-30` 历史冲击，期末全员恢复 `NORMAL`；跨赛道 60d 滚动相关全期 `0` 天越界 `|ρ| >= 0.40`。
 - **机构级自包含离线合规证据包与验包器（`ts2.audit.bundle_export`）**：输出带 `BUNDLE_MANIFEST.json` 全量 SHA256 与全实验索引的 `.zip` 证据包，提供内存级独立验包（篡改/夹带/安全违规返回退出码 `1`）。
+- **A 股跨市值带风险贡献、LOBO 与双腿对冲归因审计（`ts2.equities.band_attribution_audit`）**：量化四市值带 Euler 风险贡献（`effective_n_risk = 3.961`）、分散化比率（`1.052`）、崩盘日尾部相关性跳升（`0.818 → 0.928`）、逐带剔除最低夏普留存（`87.0%`）及 IM/IC 双腿超额（`sm_leg` IR `1.218` / `ml_leg` IR `0.514`）。
+- **赛道 B 逐笔交易级分布、去极值留存与蒙特卡洛顺序重排压测（`ts2.intraday.trade_diagnostics`）**：审计 8 条单币核心路径与双币合池流（105 笔，`PF = 1.364`，`+11.88R`，100% 因果一致），揭示趋势右偏特征（去 Top-1 留存 `68.1%`、去 Top-3 留存 `11.5%`）、分币种门控分化及 2,000 次洗牌 P95 回撤 `-6.27%`（`<-15%` 概率 `0.0%`）。
 - **A 股 7 档极端流动性/滑点/涨跌停收紧执行压力审计（`ts2.equities.execution_stress_audit`）**：7/7 情景全通过 `audit_holdings` 守恒核验，`combined_ashare_exec_swan` 下 `all4_long` 与 `neutral_dual_20m` 夏普留存分别达 **`91.9%` / `85.8%`**。
 - **模拟盘 vs 封印研究逐日跟踪误差对账器（`ts2.desk.paper_reconcile`）**：`ts2_crypto_16m_100k` 与 `ts2_joint_hrp_2000w` 均达成 **`EXACT_MATCH`**（`0.00 bps`），`ts2_2026_walkforward_2000w_rf` 日相关 `0.9761`（`WITHIN_TOLERANCE`）。
 - **期指贴水盈亏平衡与保证金率压力审计（`ts2.equities.basis_stress_audit`）**：盈亏平衡平均贴水 `> 13.5%`，相对 `8.35%` 双 ETF 融券切换临界贴水为 **`9.80%`**；`20%` 保证金零截断、`25%` 仅 `14` 次截断。

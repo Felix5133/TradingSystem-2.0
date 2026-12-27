@@ -49,6 +49,7 @@ from .desk.joint_paper import roll_joint_paper_book
 from .desk.portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
 from .desk.walkforward import build_paper_book_dashboard, roll_paper_book_walkforward
 from .equities.capacity import DEFAULT_SLEEVE_CAPITALS, run_capacity_stress_study
+from .equities.band_attribution_audit import run_band_attribution_audit_study
 from .equities.basis_stress_audit import run_basis_stress_audit_study
 from .equities.dividend_alpha import run_dividend_factor_ablation_study
 from .equities.execution_stress_audit import run_ashare_exec_stress_study
@@ -74,6 +75,7 @@ from .intraday.exec_stress import run_intraday_exec_stress_study
 from .intraday.maker_reversal import run_15m_maker_reversal_study
 from .intraday.mtf_exec import run_mtf_execution_study
 from .intraday.robustness import run_intraday_robustness_study
+from .intraday.trade_diagnostics import run_intraday_trade_diagnostics_study
 from .intraday.ts_momentum import run_intraday_ts_momentum_study
 from .risk.allocator import ALLOCATION_METHODS
 from .risk.drift_monitor import run_drift_monitor_study
@@ -409,6 +411,17 @@ def main(argv: list[str] | None = None) -> int:
     p_rd.add_argument("--equities-exp", type=Path, default=None)
     p_rd.add_argument("--neutral-exp", type=Path, default=None)
 
+    p_ba = sub.add_parser("band-attribution-audit", help="Run Track A cross-cap-band risk decomposition & dual-leg hedge attribution")
+    p_ba.add_argument("--equities-exp", type=Path, default=None)
+    p_ba.add_argument("--neutral-exp", type=Path, default=None)
+    p_ba.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
+
+    p_td = sub.add_parser("intraday-trade-diagnostics", help="Run Track B trade-level distribution, outlier survival & Monte Carlo shuffle stress")
+    p_td.add_argument("--robustness-exp", type=Path, default=None)
+    p_td.add_argument("--n-sims", type=int, default=2000)
+    p_td.add_argument("--seed", type=int, default=20260401)
+    p_td.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
+
     p_ne = sub.add_parser("neutral-enhance", help="Run after-tax discrete IC/IM dynamic band residual-downvol & RF cash study")
     p_ne.add_argument("--capital", type=float, default=20_000_000.0)
 
@@ -706,6 +719,50 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "band-attribution-audit":
+        out1 = run_band_attribution_audit_study(
+            equities_exp_dir=args.equities_exp,
+            neutral_exp_dir=args.neutral_exp,
+        )
+        _seal_dashboard(out1)
+        payload: dict[str, object] = {"status": "ok", "experiment_dir": str(out1)}
+        if args.replica:
+            out2 = run_band_attribution_audit_study(
+                equities_exp_dir=args.equities_exp,
+                neutral_exp_dir=args.neutral_exp,
+            )
+            _seal_dashboard(out2)
+            vrep = verify_experiment(out1, replica_dir=out2)
+            payload["replica_dir"] = str(out2)
+            payload["replica_matched"] = bool(vrep.get("replica_matched", False))
+            payload["verify"] = vrep
+        build_research_portal()
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        if args.replica and not payload["replica_matched"]:
+            return 1
+    elif args.cmd == "intraday-trade-diagnostics":
+        out1 = run_intraday_trade_diagnostics_study(
+            robustness_exp_dir=args.robustness_exp,
+            n_sims=args.n_sims,
+            seed=args.seed,
+        )
+        _seal_dashboard(out1)
+        payload_td: dict[str, object] = {"status": "ok", "experiment_dir": str(out1)}
+        if args.replica:
+            out2 = run_intraday_trade_diagnostics_study(
+                robustness_exp_dir=args.robustness_exp,
+                n_sims=args.n_sims,
+                seed=args.seed,
+            )
+            _seal_dashboard(out2)
+            vrep = verify_experiment(out1, replica_dir=out2)
+            payload_td["replica_dir"] = str(out2)
+            payload_td["replica_matched"] = bool(vrep.get("replica_matched", False))
+            payload_td["verify"] = vrep
+        build_research_portal()
+        print(json.dumps(payload_td, indent=2, ensure_ascii=False))
+        if args.replica and not payload_td["replica_matched"]:
+            return 1
     elif args.cmd == "check-config-lock":
         sp, mp, rep = run_config_lock_check(baseline_path=args.baseline, output_dir=args.output_dir)
         print(

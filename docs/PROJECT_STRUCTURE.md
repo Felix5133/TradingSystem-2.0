@@ -2,7 +2,7 @@
 
 本目录（`d:\交易系统2.0`）实现双赛道统一的深模块量化研究、回测审计与本地离线模拟盘系统 `ts2`，严格以只读方式消费上游 SHA256 校验归档数据，零外部网络依赖、零实盘私钥、全实验批次不可变登记与 `--replica` 双跑逐字节复现。
 
-## 1. 顶层目录布局（截至 v2.23）
+## 1. 顶层目录布局（截至 v2.24）
 
 ```text
 d:\交易系统2.0\
@@ -13,7 +13,7 @@ d:\交易系统2.0\
 ├── ts2/                              # 核心深模块源码包
 │   ├── __init__.py
 │   ├── config.py                     # 只读上游路径契约、交易摩擦常数与安全不变量 (DEPLOYABLE=False)
-│   ├── cli.py                        # 统一 55 子命令入口 (新增 basis-stress-audit / check-config-lock)
+│   ├── cli.py                        # 统一 57 子命令入口 (新增 band-attribution-audit / intraday-trade-diagnostics)
 │   ├── data/                         # 共享深模块 1：时点因果只读数据底座 (CausalStore)
 │   │   ├── ashare.py                 # A 股行情/完整 OHLCV/财报/股本/申万行业/三大指数/CH-3/三大宽基 ETF/现金分红双层 SHA256 加载
 │   │   ├── intraday.py               # Binance USD-M 多周期 K 线 (taker_buy_volume/count)、8h 费率 .CHECKSUM 加载与 1h->4h/1d 完备桶重采样
@@ -26,6 +26,7 @@ d:\交易系统2.0\
 │   │   ├── execution.py              # 未复权整手撮合、送转股本调整、T+1 涨跌停/停牌顺延、三段印花税 + 1% ADV 容量排队
 │   │   ├── execution_stress_audit.py # A 股 7 档极端流动性/额外滑点/涨跌停收紧执行压力审计
 │   │   ├── basis_stress_audit.py     # 期指贴水盈亏平衡与保证金率上调压力审计
+│   │   ├── band_attribution_audit.py # 四市值带 Euler 风险贡献、LOBO、尾部相关跳升与双腿 IM/IC 超额归因审计
 │   │   ├── hedge.py                  # 60 日滚动 OLS 动态 Beta 单/双指数 (IC+IM) 对冲、风格断裂实质降敞口与下行非对称叠层
 │   │   ├── study.py                  # 2020–2026.09 全样本 16 策略研究、CH-3 HAC 归因与 PBO/BY-FDR 多重检验审计
 │   │   ├── capacity.py               # 单档 100万–2500万 / 全四档 400万–1亿元真实整手与 1% ADV 排队容量压力测试
@@ -51,6 +52,7 @@ d:\交易系统2.0\
 │   │   ├── carry_stress.py           # 16m 8H 资金费率套利二维迟滞×冷却期高原网格与极端基差/负费率/ADL 黑天鹅压力审计
 │   │   ├── exec_stress.py            # 16m 4H 微观趋势与多币核心 8 档执行退化/插针滑点压力审计
 │   │   ├── blend_sensitivity.py      # 16m 跨币自适应混合层 48 组参数高原与静态零参数基准对照审计
+│   │   ├── trade_diagnostics.py      # 赛道 B 逐笔交易级分布、去极值留存与 2,000 次蒙特卡洛路径重排压测
 │   │   ├── trend.py                  # 无止盈封顶 4H 唐奇安趋势 + 吊灯移动止损 + 零前视微观结构门控引擎
 │   │   ├── mtf_exec.py               # 跨周期 4H 微观趋势信号 + 1H 原生被动回踩限价 Maker 与主动订单流防踏空混合执行引擎
 │   │   ├── maker_reversal.py         # 15m 震荡区间冻结价值区边缘拒绝 + 双边被动驻留 Maker 限价入场与冻结 POC 回归消融引擎
@@ -86,7 +88,7 @@ d:\交易系统2.0\
 │       ├── paper_reconcile.py        # 本地离线模拟盘 vs 封印研究回测逐日跟踪误差对账器
 │       ├── briefing.py               # 双赛道时点因果联合研究与风控简报生成器 (Markdown + JSON，零外链)
 │       └── portal.py                 # 双跑 SHA256 指纹自动折叠配对门户 (portal.html)、置顶旗舰记分卡与净值+水下回撤双 SVG 看板
-├── tests/                            # 131 项覆盖阶段 1–26 深模块外部契约与防前视不变性的自动化回归测试
+├── tests/                            # 138 项覆盖阶段 1–27 深模块外部契约与防前视不变性的自动化回归测试
 │   ├── test_phase1_data_and_audit.py
 │   ├── test_phase2_equities.py
 │   ├── test_phase3_intraday.py
@@ -112,7 +114,8 @@ d:\交易系统2.0\
 │   ├── test_phase23_v220_joint_scale_and_calendar.py
 │   ├── test_phase24_v221_drift_monitor_and_audit_bundle.py
 │   ├── test_phase25_v222_ashare_exec_stress_and_paper_reconcile.py
-│   └── test_phase26_v223_basis_stress_and_config_lock.py
+│   ├── test_phase26_v223_basis_stress_and_config_lock.py
+│   └── test_phase27_v224_band_attribution_and_trade_diagnostics.py
 ├── docs/                             # 因子蓝图、架构文档、技术规范与阶段审计日志
 │   ├── EFFECTIVE_FACTORS_AND_INDICATORS.md
 │   ├── ARCHITECTURE_2_0.md
@@ -169,6 +172,7 @@ python -m ts2.cli intraday-blend-sensitivity
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum
+python -m ts2.cli intraday-trade-diagnostics --replica
 python -m ts2.cli intraday-preview --symbol BTCUSDT --interval 4h
 
 # 4. 跨赛道税后实盘风险网关 / 收缩协方差网关 / Carino 四因子回撤解剖 / 实验双跑独立审计 / 重建离线研究门户

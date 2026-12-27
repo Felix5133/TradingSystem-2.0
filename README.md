@@ -49,6 +49,7 @@ python -m ts2.cli rebalance-timing-audit
 python -m ts2.cli weight-perturbation-audit
 python -m ts2.cli ashare-exec-stress
 python -m ts2.cli basis-stress-audit
+python -m ts2.cli band-attribution-audit --replica
 python -m ts2.cli check-config-lock
 python -m ts2.cli paper-reconcile
 
@@ -58,6 +59,7 @@ python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-carry-stress
 python -m ts2.cli intraday-exec-stress
 python -m ts2.cli intraday-blend-sensitivity
+python -m ts2.cli intraday-trade-diagnostics --replica
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum

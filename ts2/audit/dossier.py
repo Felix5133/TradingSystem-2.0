@@ -284,6 +284,22 @@ def collect_executive_dossier(
                 "PASS",
             )
 
+    if "equities_band_attribution_2_24" in by_track:
+        r = by_track["equities_band_attribution_2_24"]
+        tj_p = Path(str(r["path"])) / "tests.json"
+        if tj_p.exists():
+            try:
+                tj = json.loads(verify_experiment_file(Path(str(r["path"])), "tests.json").read_text(encoding="utf8"))
+                _add_row(
+                    track_a_rows,
+                    "跨市值带风险贡献与分散化归因审计 (v2.24)",
+                    str(r["id"]),
+                    f"4 带分散化比率 {float(tj.get('history_diversification_ratio', 1.0)):.3f}，LOBO 最低留存 {float(tj.get('history_lobo_min_sharpe_retention', 0.0)) * 100:.1f}%，崩盘日相关 {float(tj.get('crash_mean_pairwise_corr', 0.0)):.3f}",
+                    "PASS",
+                )
+            except Exception:
+                pass
+
     # --- Track B ---
     for rb_trk in ("intraday_4h_plateau_and_multi_crypto_robustness_2_3", "intraday_robustness_2_3"):
         if rb_trk in by_track:
@@ -356,6 +372,22 @@ def collect_executive_dossier(
                     f"1x 正收益 {int(row1['positive_count'])}/{int(row1['n_grid'])} ({pos_pct:.0f}%)，夏普 {float(row1['min_sharpe']):.3f}–{float(row1['max_sharpe']):.3f} (静态等权 {float(row1['static_equal_sharpe']):.3f})",
                     verdict,
                 )
+
+    if "intraday_trade_diagnostics_2_24" in by_track:
+        r = by_track["intraday_trade_diagnostics_2_24"]
+        tj_p = Path(str(r["path"])) / "tests.json"
+        if tj_p.exists():
+            try:
+                tj = json.loads(verify_experiment_file(Path(str(r["path"])), "tests.json").read_text(encoding="utf8"))
+                _add_row(
+                    track_b_rows,
+                    "逐笔交易级分布与蒙特卡洛路径压测 (v2.24)",
+                    str(r["id"]),
+                    f"合池 {int(tj.get('combined_1x_n_trades', 0))} 笔，PF {float(tj.get('combined_1x_profit_factor', 0.0)):.2f}，去 Top-3 留存 {float(tj.get('combined_1x_drop_top3_retention', 0.0)) * 100:.1f}%，MC P95 回撤 {float(tj.get('combined_1x_mc_max_dd_p95', 0.0)) * 100:.2f}%",
+                    "PASS" if float(tj.get("combined_1x_profit_factor", 0.0)) >= 1.2 else "VERIFIED",
+                )
+            except Exception:
+                pass
 
     for tm_trk in ("intraday_1h_rolling_ts_momentum_and_tripillar_2_7", "intraday_ts_momentum_2_7"):
         if tm_trk in by_track:
