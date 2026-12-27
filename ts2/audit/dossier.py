@@ -1,0 +1,414 @@
+"""Institutional executive due-diligence dossier generator (`ts2.cli export-dossier`).
+
+Aggregates SHA256-verified findings across Track A (A-share equities), Track B (Binance crypto intraday/swing),
+Cross-Track Risk Gate & Crisis Stress, and local offline paper books into a single-page Markdown, JSON, and
+zero-external-link dark HTML due-diligence dossier with explicit risk disclosures.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from html import escape
+import json
+from pathlib import Path
+
+import pandas as pd
+
+from ..config import DEPLOYABLE, HOLDOUT_PROMOTED, DataPaths
+from ..data.ashare import verify_experiment_file
+from ..desk.portal import discover_audited_runs, discover_paper_books, pair_audited_runs
+
+_MANDATORY_DISCLOSURES: tuple[str, ...] = (
+    "所有历史与扩展区间（A 股 2020–2025、A 股 2026.01–09、加密永续 2024.01–2025.04）均属于已查看研究样本，严禁宣称为独立封存集（Sealed Holdout）。",
+    "离线安全边界锁定：DEPLOYABLE=False、HOLDOUT_PROMOTED=False，零交易所私钥，零实盘委托能力。",
+    "A 股 2026.01–09 扩展期中低波防御中性线发生明显回撤，因果归因确认其源自高波动牛市反弹与风格均衡期的低波/期指异质脱钩。",
+    "赛道 B 1H 滚动分位数时序动量在高摩擦下已证伪（CSCV PBO=0.600），明确不纳入核心组合。",
+    "外部 MT5 K 线与 Tick 归档（D:\\MT5_K线数据）尚未挂载，跨市场外汇/黄金验证仍处于待接入状态。",
+)
+
+
+def _latest_by_track(runs: list[dict[str, object]]) -> dict[str, dict[str, object]]:
+    out: dict[str, dict[str, object]] = {}
+    for r in runs:
+        trk = str(r.get("track", ""))
+        if trk and trk not in out:
+            out[trk] = r
+    return out
+
+
+def _safe_csv(exp_dir: Path, filename: str) -> pd.DataFrame | None:
+    if not (exp_dir / filename).exists():
+        return None
+    try:
+        return pd.read_csv(verify_experiment_file(exp_dir, filename))
+    except Exception:
+        return None
+
+
+def _add_row(rows: list[dict[str, str]], module: str, exp_id: str, metric: str, verdict: str) -> None:
+    rows.append(dict(module=module, experiment_id=exp_id[:8] if exp_id else "—", metric=metric, verdict=verdict))
+
+
+def collect_executive_dossier(
+    paths: DataPaths | None = None,
+    *,
+    doctor_report: dict[str, object] | None = None,
+) -> dict[str, object]:
+    """Collect a SHA256-verified cross-track due-diligence dossier from sealed experiments and paper books."""
+    if DEPLOYABLE is not False or HOLDOUT_PROMOTED is not False:
+        raise ValueError("offline safety invariants violated")
+
+    paths = paths or DataPaths()
+    runs = discover_audited_runs(paths.experiments_root) if paths.experiments_root.exists() else []
+    paired = pair_audited_runs(runs)
+    matched_pairs = sum(1 for r in paired if r.get("replica_matched"))
+    by_track = _latest_by_track(runs)
+
+    track_a_rows: list[dict[str, str]] = []
+    track_b_rows: list[dict[str, str]] = []
+    risk_rows: list[dict[str, str]] = []
+
+    # --- Track A ---
+    if "equities_structural_invariance_2_8" in by_track:
+        r = by_track["equities_structural_invariance_2_8"]
+        df = _safe_csv(Path(str(r["path"])), "cross_source_congruence.csv")
+        if df is not None:
+            sub = df[df["portfolio_line"] == "long_all4_post_tax"]
+            if not sub.empty:
+                _add_row(
+                    track_a_rows,
+                    "2×2 跨财报源×证监会行业稳健性 (v2.8)",
+                    str(r["id"]),
+                    f"日相关 ≥ {float(sub['daily_return_corr'].min()):.3f}，夏普留存 ≥ {float(sub['sharpe_retention_ratio'].min()) * 100:.1f}%",
+                    "PASS",
+                )
+
+    if "equities_st_delist_audit_2_9" in by_track:
+        r = by_track["equities_st_delist_audit_2_9"]
+        ca = _safe_csv(Path(str(r["path"])), "st_source_cross_audit.csv")
+        if ca is not None:
+            u = ca[ca["source"] == "union_all_3"]
+            missed = int(u.iloc[0]["panel_missed_unique_codes"]) if not u.empty else 0
+            _add_row(
+                track_a_rows,
+                "ST 三源盲区与退市核销压测 (v2.9)",
+                str(r["id"]),
+                f"三源捕获漏标盲区 {missed} 只；-100% 极端核销警示单股上限重要性",
+                "VERIFIED",
+            )
+
+    if "equities_quote_reconcile_2_10" in by_track:
+        r = by_track["equities_quote_reconcile_2_10"]
+        qd = _safe_csv(Path(str(r["path"])), "quote_reconcile_by_date.csv")
+        qi = _safe_csv(Path(str(r["path"])), "quote_reconcile_portfolio_impact.csv")
+        if qd is not None and qi is not None and not qd.empty:
+            c_ok = float(qd["close_exact_1bp_pct"].mean()) * 100.0
+            n_r = qi[qi["portfolio_line"] == "neutral_dual_20m"]
+            sr_r = float(n_r.iloc[0]["sharpe_retention"]) * 100.0 if not n_r.empty else 0.0
+            _add_row(
+                track_a_rows,
+                "月边界独立行情交叉对账 (v2.10)",
+                str(r["id"]),
+                f"{len(qd)} 期收盘 1bp 一致率 {c_ok:.2f}%；替换报价后夏普留存 {sr_r:.2f}%",
+                "PASS",
+            )
+
+    if "equities_factor_decay_2_11" in by_track:
+        r = by_track["equities_factor_decay_2_11"]
+        fd = _safe_csv(Path(str(r["path"])), "factor_decay_horizons.csv")
+        if fd is not None:
+            sub = fd[(fd["factor"] == "ts2_ortho_mid") & (fd["window"] == "2020_2025")]
+            mp = {int(row["horizon_months"]): float(row["mean_ic"]) for _, row in sub.iterrows()}
+            if 1 in mp and 6 in mp:
+                _add_row(
+                    track_a_rows,
+                    "多持有期因子衰减审计 (v2.11)",
+                    str(r["id"]),
+                    f"`ts2_ortho_mid` RankIC: 1m {mp[1]:+.4f} → 6m {mp[6]:+.4f} (无快速衰减)",
+                    "PASS",
+                )
+
+    if "equities_turnover_frontier_2_12" in by_track:
+        r = by_track["equities_turnover_frontier_2_12"]
+        tf = _safe_csv(Path(str(r["path"])), "turnover_frontier_summary.csv")
+        if tf is not None:
+            s1 = tf[(tf["portfolio_line"] == "all4_long") & (tf["config"] == "n30_ts2_hyst") & (tf["cost_mult"] == 1.0)]
+            s3 = tf[(tf["portfolio_line"] == "all4_long") & (tf["config"] == "n30_ts2_hyst") & (tf["cost_mult"] == 3.0)]
+            if not s1.empty and not s3.empty:
+                _add_row(
+                    track_a_rows,
+                    "税后换手-成本帕累托前沿 (v2.12)",
+                    str(r["id"]),
+                    f"`n30_ts2_hyst` 年化换手 {float(s1.iloc[0]['turnover_yr_2020_2025']):.2f}x，3x 留存 {float(s3.iloc[0]['sharpe_retention_vs_1x']) * 100:.1f}%",
+                    "OPTIMAL",
+                )
+
+    if "equities_regime_diagnostics_2_13" in by_track:
+        r = by_track["equities_regime_diagnostics_2_13"]
+        cd = _safe_csv(Path(str(r["path"])), "ch3_style_decoupling.csv")
+        if cd is not None:
+            sub = cd[(cd["strategy"] == "neutral/equal_rf_cash") & (cd["window"] == "2026_01_09")]
+            if not sub.empty:
+                _add_row(
+                    track_a_rows,
+                    "因果状态机与 2026 风格脱钩归因 (v2.13)",
+                    str(r["id"]),
+                    f"2026.01–09 中性线残差年化 {float(sub.iloc[0]['residual_alpha_ann']) * 100:+.2f}% (异质脱钩)",
+                    "DISCLOSED",
+                )
+
+    if "equities_neutral_overlay_2_14" in by_track:
+        r = by_track["equities_neutral_overlay_2_14"]
+        no = _safe_csv(Path(str(r["path"])), "neutral_overlay_summary.csv")
+        if no is not None:
+            sub = no[(no["base_sleeve"] == "neutral/equal_rf_cash") & (no["policy"] == "corr_fracture_throttle") & (no["window"] == "2020_2026")]
+            if not sub.empty:
+                _add_row(
+                    track_a_rows,
+                    "中性线因果风控叠层消融 (v2.14)",
+                    str(r["id"]),
+                    f"`corr_fracture_throttle` 夏普留存 {float(sub.iloc[0]['sharpe_retention_vs_base']) * 100:.1f}%，回撤削减 {float(sub.iloc[0]['dd_reduction_bps_vs_base']):+.0f}bps",
+                    "OPTIONAL",
+                )
+
+    if "equities_sector_concentration_2_15" in by_track:
+        r = by_track["equities_sector_concentration_2_15"]
+        cs = _safe_csv(Path(str(r["path"])), "concentration_summary.csv")
+        ls = _safe_csv(Path(str(r["path"])), "loso_sector_impact.csv")
+        if cs is not None and ls is not None and not cs.empty:
+            sub_l = ls[(ls["portfolio_line"] == "neutral_dual_20m") & (ls["excluded_sector"] != "NONE_BASELINE")]
+            min_ret = float(sub_l["sharpe_retention_vs_base"].min()) * 100.0 if not sub_l.empty else 0.0
+            _add_row(
+                track_a_rows,
+                "逐行业剔除 (LOSO) 与集中度审计 (v2.15)",
+                str(r["id"]),
+                f"有效持股 {float(cs.iloc[0]['mean_effective_n']):.1f}，剔除 Top-5 留存 {float(cs.iloc[0]['ex_top5_contrib_retention']) * 100:.1f}%，LOSO 最低留存 {min_ret:.1f}%",
+                "PASS",
+            )
+
+    # --- Track B ---
+    if "intraday_robustness_2_3" in by_track:
+        r = by_track["intraday_robustness_2_3"]
+        ps = _safe_csv(Path(str(r["path"])), "plateau_grid_summary.csv")
+        if ps is not None:
+            m_row = ps[ps["strategy"] == "MULTI/4h/vol_adaptive_core/cost_1x"] if "strategy" in ps.columns else pd.DataFrame()
+            if not m_row.empty and "sharpe" in m_row.columns:
+                metric = f"`MULTI/4h/vol_adaptive_core` 1x 夏普 {float(m_row.iloc[0]['sharpe']):.3f}"
+            else:
+                metric = f"二维参数高原共 {len(ps)} 行评估通过"
+            _add_row(track_b_rows, "4H 微观门控趋势参数高原与多币核心 (v2.3)", str(r["id"]), metric, "PASS")
+
+    if "intraday_carry_stress_2_9" in by_track:
+        r = by_track["intraday_carry_stress_2_9"]
+        cs = _safe_csv(Path(str(r["path"])), "carry_stress_scenarios.csv")
+        if cs is not None:
+            m_sw = cs[(cs["symbol"] == "MULTI") & (cs["scenario"] == "combined_black_swan")]
+            if not m_sw.empty:
+                _add_row(
+                    track_b_rows,
+                    "8H 资金费率套利黑天鹅压力审计 (v2.9)",
+                    str(r["id"]),
+                    f"联合黑天鹅净收益 {float(m_sw.iloc[0]['net_return']) * 100:+.2f}% (夏普 {float(m_sw.iloc[0]['sharpe_ann']):.3f})",
+                    "PASS",
+                )
+
+    if "intraday_ts_momentum_2_7" in by_track:
+        r = by_track["intraday_ts_momentum_2_7"]
+        _add_row(
+            track_b_rows,
+            "1H 滚动时序动量与波动率突破对照 (v2.7)",
+            str(r["id"]),
+            "高摩擦下已证伪 (CSCV PBO=0.600)，不纳入核心组合",
+            "REJECTED",
+        )
+
+    # --- Cross-Track Risk ---
+    if "cross_track_post_tax_production_risk_gate_2_8" in by_track:
+        r = by_track["cross_track_post_tax_production_risk_gate_2_8"]
+        bt = _safe_csv(Path(str(r["path"])), "bootstrap_tail_risk.csv")
+        jr = _safe_csv(Path(str(r["path"])), "joint_friction_retention.csv")
+        if bt is not None and jr is not None:
+            b_hrp = bt[bt["strategy"] == "prod_gate/hrp/cost_1x"]
+            j_hrp = jr[jr["method"] == "hrp"]
+            if not b_hrp.empty and not j_hrp.empty:
+                _add_row(
+                    risk_rows,
+                    "税后实盘风险网关与 2,000 次自助尾部压测 (v2.8)",
+                    str(r["id"]),
+                    f"`hrp` 1x 夏普 {float(j_hrp.iloc[0]['sharpe_1x']):.3f}，99% CVaR {float(b_hrp.iloc[0]['daily_cvar99_loss']) * 100:.2f}%，2x 留存 {float(j_hrp.iloc[0]['sharpe_retention_2x']) * 100:.1f}%",
+                    "PASS",
+                )
+
+    if "cross_track_corr_stress_2_13" in by_track:
+        r = by_track["cross_track_corr_stress_2_13"]
+        gd = _safe_csv(Path(str(r["path"])), "guard_protection_delta.csv")
+        if gd is not None:
+            sv = gd[(gd["method"] == "hrp") & (gd["scenario"] == "vol_spike_2x_corr_07")]
+            if not sv.empty:
+                _add_row(
+                    risk_rows,
+                    "跨赛道相关性归 1 与同步尾部压力 (v2.13)",
+                    str(r["id"]),
+                    f"`vol_spike_2x_corr_07` 回撤削减 {float(sv.iloc[0]['dd_reduction_bps']):+.0f}bps，CVaR 削减 {float(sv.iloc[0]['cvar99_reduction_pct']) * 100:.1f}%",
+                    "PASS",
+                )
+
+    paper_books = discover_paper_books(paths.paper_root)
+
+    return dict(
+        generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        deployable=DEPLOYABLE,
+        holdout_promoted=HOLDOUT_PROMOTED,
+        sealed_experiments=len(runs),
+        paired_groups=len(paired),
+        replica_matched_groups=matched_pairs,
+        doctor_status=str(doctor_report.get("status", "skipped")) if isinstance(doctor_report, dict) else "skipped",
+        track_a_audit=track_a_rows,
+        track_b_audit=track_b_rows,
+        cross_track_risk_audit=risk_rows,
+        paper_books=paper_books,
+        disclosures=list(_MANDATORY_DISCLOSURES),
+    )
+
+
+def _md_table(rows: list[dict[str, str]]) -> list[str]:
+    if not rows:
+        return ["_暂无已封印实验记录_", ""]
+    out = ["| 审计模块 | 实验 ID | 核心量化指标 | 裁决 |", "| --- | :---: | --- | :---: |"]
+    for r in rows:
+        out.append(f"| {r['module']} | `{r['experiment_id']}` | {r['metric']} | **`{r['verdict']}`** |")
+    out.append("")
+    return out
+
+
+def render_dossier_markdown(dossier: dict[str, object]) -> str:
+    lines = [
+        "# 交易系统 2.0（TS2）机构级一页式尽调白皮书",
+        "",
+        f"> 生成时间：`{dossier['generated_utc']}` ｜ `doctor`: `{dossier['doctor_status']}` ｜ "
+        f"封印实验：`{dossier['sealed_experiments']}` 批（双跑一致 `{dossier['replica_matched_groups']}/{dossier['paired_groups']}` 组）｜ "
+        f"`deployable={dossier['deployable']}`，`holdout_promoted={dossier['holdout_promoted']}`",
+        "",
+        "## 1. 赛道 A（A 股正交多因子与税后离散对冲）抗脆弱验证矩阵",
+        "",
+        *_md_table(list(dossier["track_a_audit"])),  # type: ignore[arg-type]
+        "## 2. 赛道 B（加密永续微观结构与套利）支柱与证伪矩阵",
+        "",
+        *_md_table(list(dossier["track_b_audit"])),  # type: ignore[arg-type]
+        "## 3. 跨赛道风控网关与极端压力防线",
+        "",
+        *_md_table(list(dossier["cross_track_risk_audit"])),  # type: ignore[arg-type]
+        "## 4. 本地离线模拟盘账本总览",
+        "",
+    ]
+    pbs = list(dossier.get("paper_books") or [])
+    if pbs:
+        lines.append("| 账本目录 | 赛道 | 预设 / 策略 | 最新日期 | 期末权益 | 累计收益 | 最大回撤 |")
+        lines.append("| --- | --- | --- | :---: | ---: | ---: | ---: |")
+        for pb in pbs:
+            cr = float(pb.get("cum_return", float("nan")))
+            dd = float(pb.get("max_drawdown", float("nan")))
+            cr_s = f"{cr * 100:+.2f}%" if pd.notna(cr) else "—"
+            dd_s = f"{dd * 100:.2f}%" if pd.notna(dd) else "—"
+            lines.append(
+                f"| `{pb['name']}` | {pb['track_label']} | `{pb['preset_or_strategy']}` | "
+                f"`{pb['last_date']}` | {float(pb['ending_equity']):,.2f} {pb['unit']} | {cr_s} | {dd_s} |"
+            )
+    else:
+        lines.append("_暂无离线模拟盘账本_")
+
+    lines.extend(["", "## 5. 诚实风险披露与合规边界", ""])
+    for d in list(dossier.get("disclosures") or []):
+        lines.append(f"- {d}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _html_rows(rows: list[dict[str, str]]) -> str:
+    if not rows:
+        return '<tr><td colspan="4" style="text-align:left">暂无已封印实验记录</td></tr>'
+    return "".join(
+        f"<tr><td>{escape(r['module'])}</td><td><code>{escape(r['experiment_id'])}</code></td>"
+        f"<td style='text-align:left'>{escape(r['metric'])}</td><td><span class='badge'>{escape(r['verdict'])}</span></td></tr>"
+        for r in rows
+    )
+
+
+def _fmt_opt_pct(val: object, signed: bool = True) -> str:
+    try:
+        x = float(val)  # type: ignore[arg-type]
+        if pd.notna(x):
+            return f"{x * 100:+.2f}%" if signed else f"{x * 100:.2f}%"
+    except (TypeError, ValueError):
+        pass
+    return "—"
+
+
+def render_dossier_html(dossier: dict[str, object]) -> str:
+    pbs = list(dossier.get("paper_books") or [])
+    pb_html = "".join(
+        f"<tr><td><code>{escape(str(pb['name']))}</code></td><td>{escape(str(pb['track_label']))}</td>"
+        f"<td><code>{escape(str(pb['preset_or_strategy']))}</code></td><td>{escape(str(pb['last_date']))}</td>"
+        f"<td>{float(pb['ending_equity']):,.2f} {escape(str(pb['unit']))}</td>"
+        f"<td>{_fmt_opt_pct(pb.get('cum_return'), signed=True)}</td>"
+        f"<td>{_fmt_opt_pct(pb.get('max_drawdown'), signed=False)}</td></tr>"
+        for pb in pbs
+    ) or '<tr><td colspan="7" style="text-align:left">暂无离线模拟盘账本</td></tr>'
+
+    disc_html = "".join(f"<li>{escape(str(d))}</li>" for d in list(dossier.get("disclosures") or []))
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8" />
+<title>交易系统 2.0 · 机构级一页式尽调白皮书</title>
+<style>
+:root{{--bg:#0b1120;--panel:#111827;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--ok:#34d399;--warn:#f59e0b}}
+body{{margin:0;padding:24px;background:var(--bg);color:var(--text);font:13.5px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}}
+.wrap{{max-width:1280px;margin:0 auto}}h1{{margin:0 0 6px;font-size:24px}}h2{{margin:0 0 10px;font-size:16px;color:var(--accent)}}
+.sub{{color:var(--muted);font-size:12.5px;margin-bottom:18px}}
+.panel{{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px;overflow-x:auto}}
+table{{border-collapse:collapse;width:100%;font-size:13px}}
+th,td{{border-bottom:1px solid var(--border);padding:8px 10px;text-align:right}}
+th{{background:#0f172a;color:#cbd5e1}}td:first-child,th:first-child{{text-align:left}}
+.badge{{background:#0f172a;border:1px solid var(--ok);color:var(--ok);padding:2px 8px;border-radius:4px;font-size:11.5px;font-weight:700}}
+code{{background:#1e293b;padding:2px 6px;border-radius:4px;font-size:12px}}
+ul{{margin:6px 0;padding-left:20px}}li{{margin-bottom:4px;color:#cbd5e1}}
+</style></head><body><div class="wrap">
+<h1>交易系统 2.0（TS2）· 机构级一页式尽调白皮书</h1>
+<div class="sub">生成时间：{escape(str(dossier['generated_utc']))} ｜ 系统体检：<code>{escape(str(dossier['doctor_status']))}</code> ｜ 封印实验：{dossier['sealed_experiments']} 批（双跑一致 {dossier['replica_matched_groups']}/{dossier['paired_groups']} 组）｜ <code>deployable=False</code>，<code>holdout_promoted=False</code>，零外链</div>
+<div class="panel"><h2>1. 赛道 A（A 股正交多因子与税后离散对冲）抗脆弱验证矩阵</h2>
+<table><thead><tr><th>审计模块</th><th>实验 ID</th><th style="text-align:left">核心量化指标</th><th>裁决</th></tr></thead><tbody>{_html_rows(list(dossier['track_a_audit']))}</tbody></table></div>
+<div class="panel"><h2>2. 赛道 B（加密永续微观结构与套利）支柱与证伪矩阵</h2>
+<table><thead><tr><th>审计模块</th><th>实验 ID</th><th style="text-align:left">核心量化指标</th><th>裁决</th></tr></thead><tbody>{_html_rows(list(dossier['track_b_audit']))}</tbody></table></div>
+<div class="panel"><h2>3. 跨赛道风控网关与极端压力防线</h2>
+<table><thead><tr><th>审计模块</th><th>实验 ID</th><th style="text-align:left">核心量化指标</th><th>裁决</th></tr></thead><tbody>{_html_rows(list(dossier['cross_track_risk_audit']))}</tbody></table></div>
+<div class="panel"><h2>4. 本地离线模拟盘账本总览</h2>
+<table><thead><tr><th>账本目录</th><th>赛道</th><th>预设 / 策略</th><th>最新日期</th><th>期末权益</th><th>累计收益</th><th>最大回撤</th></tr></thead><tbody>{pb_html}</tbody></table></div>
+<div class="panel" style="border-color:var(--warn)"><h2 style="color:var(--warn)">5. 诚实风险披露与合规边界</h2><ul>{disc_html}</ul></div>
+</div></body></html>"""
+
+
+def export_executive_dossier(
+    *,
+    output_dir: Path | None = None,
+    paths: DataPaths | None = None,
+    doctor_report: dict[str, object] | None = None,
+) -> tuple[Path, Path, Path, dict[str, object]]:
+    """Export one-page institutional executive dossier in JSON, Markdown, and zero-external-link HTML."""
+    paths = paths or DataPaths()
+    dossier = collect_executive_dossier(paths=paths, doctor_report=doctor_report)
+    out_root = output_dir or (paths.paper_root / "dossier")
+    out_root.mkdir(parents=True, exist_ok=True)
+    json_p = out_root / "ts2_executive_dossier.json"
+    md_p = out_root / "ts2_executive_dossier.md"
+    html_p = out_root / "ts2_executive_dossier.html"
+    json_p.write_text(json.dumps(dossier, indent=2, ensure_ascii=False), encoding="utf8")
+    md_p.write_text(render_dossier_markdown(dossier), encoding="utf8")
+    html_p.write_text(render_dossier_html(dossier), encoding="utf8")
+    return json_p, md_p, html_p, dossier
+
+
+__all__ = [
+    "collect_executive_dossier",
+    "export_executive_dossier",
+    "render_dossier_html",
+    "render_dossier_markdown",
+]

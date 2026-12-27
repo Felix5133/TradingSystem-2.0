@@ -220,6 +220,10 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("joint_stress_matrix.csv", "跨赛道相关性归 1 与同步尾部危机压力测试矩阵 (裸组合 vs RiskGuard)"),
             ("guard_protection_delta.csv", "RiskGuard 硬风控网关在极端相关性危机下的回撤与 CVaR 削减增益"),
             ("neutral_overlay_summary.csv", "A 股中性线 6 套严格因果风控叠层消融与 2026 回撤防御汇总 (含 15bps 切换摩擦)"),
+            ("concentration_summary.csv", "A 股组合持仓宽度、有效持股数 (Effective N)、HHI 与去极值盈利归因汇总"),
+            ("sector_exposure_summary.csv", "A 股申万行业组历史持仓权重分布汇总"),
+            ("stock_pnl_top20.csv", "2020–2025 个股累计收益贡献 Top-10 盈利与 Top-10 拖累明细"),
+            ("loso_sector_impact.csv", "A 股 Top-8 申万行业逐一剔除 (Leave-One-Sector-Out) 税后稳健性压力测试"),
             ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
             ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
             ("production_gate_summary.csv", "跨赛道税后实盘口径袖套配置与硬风控网关汇总 (1x vs 2x 联合摩擦)"),
@@ -573,6 +577,23 @@ def build_research_portal(paths: DataPaths | None = None, output_path: Path | No
         except Exception:
             pass
 
+    dossier_banner_html = ""
+    d_json_p = paths.paper_root / "dossier" / "ts2_executive_dossier.json"
+    d_html_p = paths.paper_root / "dossier" / "ts2_executive_dossier.html"
+    if d_json_p.exists() and d_html_p.exists():
+        try:
+            ddoc = json.loads(d_json_p.read_text(encoding="utf8"))
+            dossier_banner_html = (
+                '<div class="panel"><h2>机构级一页式尽调白皮书 (Executive Due-Diligence Dossier)</h2>'
+                '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">'
+                f'<div>系统体检：<code>{escape(str(ddoc.get("doctor_status", "-")))}</code> ｜ '
+                f'封印实验：<code>{ddoc.get("sealed_experiments", 0)}</code> 批 ｜ '
+                f'双跑一致：<code>{ddoc.get("replica_matched_groups", 0)}/{ddoc.get("paired_groups", 0)}</code> 组</div>'
+                '<a href="../paper_desk/dossier/ts2_executive_dossier.html">打开一页式尽调白皮书</a></div></div>'
+            )
+        except Exception:
+            pass
+
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8" />
@@ -605,6 +626,7 @@ pre{{background:#0f172a;border:1px solid var(--border);border-radius:8px;padding
 <table><thead><tr><th>账本目录</th><th>赛道</th><th>预设 / 策略</th><th>最新日期</th><th>期末总权益</th><th>累计收益率</th><th>最大回撤</th><th>运营看板</th></tr></thead>
 <tbody>{paper_rows_html or '<tr><td colspan="8">暂无离线模拟盘账本</td></tr>'}</tbody></table></div>
 {board_banner_html}
+{dossier_banner_html}
 <div class="panel"><h2>3. 标准 CLI 命令速查</h2>
 <pre>python -m pytest -v
 python -m ts2.cli doctor
@@ -622,6 +644,7 @@ python -m ts2.cli turnover-frontier
 python -m ts2.cli regime-diagnostics
 python -m ts2.cli neutral-enhance
 python -m ts2.cli neutral-overlay-audit
+python -m ts2.cli sector-concentration-audit
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-carry-stress
@@ -638,7 +661,8 @@ python -m ts2.cli paper-report paper_desk/ts2_2026_walkforward_2000w
 python -m ts2.cli crypto-paper-roll paper_desk/ts2_crypto_16m_100k --capital 100000 --cost-mult 1.0
 python -m ts2.cli joint-paper-roll paper_desk/ts2_joint_hrp_2000w --method hrp --capital 20000000 --cost-mult 1.0
 python -m ts2.cli crypto-signal-board
-python -m ts2.cli briefing --date 2026-09-30</pre></div>
+python -m ts2.cli briefing --date 2026-09-30
+python -m ts2.cli export-dossier</pre></div>
 </div></body></html>"""
     target.write_text(html, encoding="utf8")
     return target

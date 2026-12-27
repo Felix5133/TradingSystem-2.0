@@ -75,3 +75,5 @@
 - **跨赛道相关性归 1 与同步尾部压力审计（`ts2.risk.joint_stress`）**：零随机数确定性构造 `baseline_empirical` / `corr_shock_05` / `corr_shock_08` / `tail_sync_crisis` / `vol_spike_2x_corr_07` 五档极端情景，对照裸组合与 `RiskGuard` 硬风控网关的回撤、99% 日 CVaR 与极端单日亏损削减幅度（`vol_spike_2x_corr_07` 下 `hrp` 回撤削减 `+270 bps`、CVaR 削减 `40.2%`）。
 - **A 股中性线因果风控叠层消融（`ts2.equities.neutral_risk_overlay`）**：在两条税后离散整手中性线上以 15 bps 单边切换摩擦与滞后 CH-3 现金计息实证对比 6 套 `t-1` 滞后风控叠层（`corr_fracture_throttle` 全样本夏普留存 `99.5%`、回撤削减 `+623 bps`；`composite_causal_guard` 2026.01–09 回撤削减 `+903 bps`；高频均线切换 `ewma_neg_momentum_guard` 淘汰）。
 - **赛道 B 多周期只读微结构信号看板（`ts2.desk.crypto_board`）**：加权融合 `15m/1h/4h` 订单流单票、Al Brooks 周期、冻结价值区与 8H 费率状态，产出零外链暗色 HTML 看盘看板（`paper_desk/crypto_board/latest_board.html`）并直链门户。
+- **A 股逐行业剔除 (LOSO) 与集中度审计（`ts2.equities.sector_concentration_audit`）**：量化有效独立持股数（`108.8`）、`HHI`（`0.0092`）、剔除 Top-5 牛股收益留存率（`92.0%`）及 Top-8 申万行业逐一剔除后 `all4_long`（夏普留存 `90.8%–97.6%`）与 `neutral_dual_20m`（夏普留存 `79.0%–94.7%`）的跨行业广谱稳健性。
+- **机构级一页式尽调白皮书生成器（`ts2.audit.dossier`）**：一键聚合全部 SHA256 校验实验结论、离线模拟盘账本、`doctor` 体检状态与强制风险披露，输出 JSON/MD 与零外链暗色 HTML 白皮书（`paper_desk/dossier/ts2_executive_dossier.html`）。

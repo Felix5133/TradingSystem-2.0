@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .audit.dossier import export_executive_dossier
 from .audit.drawdown_anatomy import run_drawdown_anatomy_study
 from .audit.registry import ExperimentRun, save_json
 from .audit.stats import evaluate_matrix
@@ -50,6 +51,7 @@ from .equities.neutral_allocator import run_neutral_enhancement_study
 from .equities.neutral_risk_overlay import run_neutral_overlay_audit_study
 from .equities.quote_reconcile import run_quote_reconcile_audit_study
 from .equities.regime_diagnostics import run_regime_diagnostics_study
+from .equities.sector_concentration_audit import run_sector_concentration_audit_study
 from .equities.st_delist_audit import run_st_delist_audit_study
 from .equities.structural_invariance import run_structural_invariance_study
 from .equities.study import run_equities_study
@@ -399,6 +401,10 @@ def main(argv: list[str] | None = None) -> int:
     p_no.add_argument("--neutral-exp", type=Path, default=None)
     p_no.add_argument("--equities-exp", type=Path, default=None)
 
+    p_sc = sub.add_parser("sector-concentration-audit", help="Run A-share LOSO sector robustness & holding concentration audit")
+    p_sc.add_argument("--capital", type=float, default=20_000_000.0)
+    p_sc.add_argument("--top-k-sectors", type=int, default=8)
+
     p_in = sub.add_parser("intraday-ablate", help="Run Track B intraday Price Action & Microstructure ablation")
     p_in.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_in.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
@@ -511,6 +517,10 @@ def main(argv: list[str] | None = None) -> int:
     p_bf.add_argument("--book-dir", type=Path, default=None)
     p_bf.add_argument("--gate-exp", type=Path, default=None)
 
+    p_ed = sub.add_parser("export-dossier", help="Export one-page institutional due-diligence dossier (JSON/MD/HTML)")
+    p_ed.add_argument("--output-dir", type=Path, default=None)
+    p_ed.add_argument("--skip-doctor", action="store_true")
+
     args = parser.parse_args(argv)
     if args.cmd == "equities-study":
         out = run_equities_study(include_biweekly_mid=not args.no_biweekly)
@@ -586,6 +596,14 @@ def main(argv: list[str] | None = None) -> int:
         out = run_neutral_overlay_audit_study(
             neutral_exp_dir=args.neutral_exp,
             equities_exp_dir=args.equities_exp,
+        )
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "sector-concentration-audit":
+        out = run_sector_concentration_audit_study(
+            capital=args.capital,
+            top_k_sectors=args.top_k_sectors,
         )
         _seal_dashboard(out)
         build_research_portal()
@@ -740,6 +758,23 @@ def main(argv: list[str] | None = None) -> int:
             gate_exp_dir=args.gate_exp,
         )
         print(json.dumps({"json": str(jp), "markdown": str(mp), "ashare_as_of_date": rep["ashare_as_of_date"]}, indent=2, ensure_ascii=False))
+    elif args.cmd == "export-dossier":
+        doc_rep = None if args.skip_doctor else run_system_doctor()
+        jp, mp, hp, dos = export_executive_dossier(output_dir=args.output_dir, doctor_report=doc_rep)
+        build_research_portal()
+        print(
+            json.dumps(
+                {
+                    "json": str(jp),
+                    "markdown": str(mp),
+                    "html": str(hp),
+                    "sealed_experiments": dos["sealed_experiments"],
+                    "doctor_status": dos["doctor_status"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
     return 0
 
 

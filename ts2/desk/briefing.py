@@ -455,6 +455,32 @@ def generate_cross_track_briefing(
                     )
             break
 
+    for r in discovered_runs:
+        if r["track"] == "equities_sector_concentration_2_15":
+            p_sc = Path(str(r["path"]))
+            if (p_sc / "concentration_summary.csv").exists() and (p_sc / "loso_sector_impact.csv").exists():
+                cs_df = pd.read_csv(verify_experiment_file(p_sc, "concentration_summary.csv"))
+                ls_df = pd.read_csv(verify_experiment_file(p_sc, "loso_sector_impact.csv"))
+                sub_l = ls_df[
+                    (ls_df["portfolio_line"] == "neutral_dual_20m")
+                    & (ls_df["excluded_sector"] != "NONE_BASELINE")
+                ]
+                if not cs_df.empty and not sub_l.empty:
+                    eff_n = float(cs_df.iloc[0]["mean_effective_n"])
+                    ex5 = float(cs_df.iloc[0]["ex_top5_contrib_retention"]) * 100.0
+                    min_ret = float(sub_l["sharpe_retention_vs_base"].min()) * 100.0
+                    audit_badges.append(
+                        dict(
+                            label="A 股逐行业剔除 (LOSO) 与集中度审计 (v2.15)",
+                            experiment_id=str(r["id"]),
+                            summary=(
+                                f"有效持股 `{eff_n:.1f}` 只，剔除 Top-5 牛股收益留存 `{ex5:.1f}%`，"
+                                f"Top-8 行业逐一剔除后 20M 中性线夏普最低留存 `{min_ret:.1f}%`"
+                            ),
+                        )
+                    )
+            break
+
     report: dict[str, object] = dict(
         generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         deployable=DEPLOYABLE,
