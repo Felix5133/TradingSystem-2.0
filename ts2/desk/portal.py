@@ -213,6 +213,7 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("quote_reconcile_portfolio_impact.csv", "独立第三方月边界报价替换对四档旗舰与 2000 万税后中性组合净值/夏普影响核验"),
             ("factor_decay_horizons.csv", "A 股一梯队核心因子与合成总分多持有期 (1m/2m/3m/6m) RankIC 衰减与 HAC 审计"),
             ("factor_ic_by_year.csv", "A 股单因子与合成总分逐自然年 (2020–2026) 1m RankIC 与多空分位收益矩阵"),
+            ("turnover_frontier_summary.csv", "A 股 9 组持仓宽度×留仓迟滞税后换手-成本帕累托前沿 (1x/2x/3x 摩擦)"),
             ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
             ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
             ("production_gate_summary.csv", "跨赛道税后实盘口径袖套配置与硬风控网关汇总 (1x vs 2x 联合摩擦)"),
@@ -461,6 +462,27 @@ def discover_paper_books(paper_root: Path) -> list[dict[str, object]]:
                 dashboard_rel_link=(f"../paper_desk/{bdir.name}/crypto_dashboard.html" if dash_p.exists() else ""),
             )
         )
+
+    for jp in sorted(paper_root.glob("*/joint_book.json")):
+        try:
+            doc = json.loads(jp.read_text(encoding="utf8"))
+        except Exception:
+            continue
+        bdir = jp.parent
+        dash_p = bdir / "joint_dashboard.html"
+        items.append(
+            dict(
+                name=bdir.name,
+                track_label="跨赛道联合 (A+B)",
+                preset_or_strategy=f"joint/{doc.get('method', '-')}",
+                unit="元",
+                last_date=str(doc.get("end_date", "-")),
+                ending_equity=float(doc.get("ending_equity", 0.0)),
+                cum_return=float(doc.get("cum_return", float("nan"))),
+                max_drawdown=float(doc.get("max_drawdown", float("nan"))),
+                dashboard_rel_link=(f"../paper_desk/{bdir.name}/joint_dashboard.html" if dash_p.exists() else ""),
+            )
+        )
     return items
 
 
@@ -551,7 +573,7 @@ pre{{background:#0f172a;border:1px solid var(--border);border-radius:8px;padding
 <div class="panel"><h2>1. 已审计实验与双跑复现配对矩阵（A 股正交多因子 + 日内微观结构 + 跨赛道风控与回撤解剖）</h2>
 <table><thead><tr><th>实验版本</th><th>赛道</th><th>主实验 UUID</th><th>Replica 双跑校验</th><th>创建时间</th><th>校验文件数</th><th>交互看板</th></tr></thead>
 <tbody>{run_rows or '<tr><td colspan="7">暂无已审计实验</td></tr>'}</tbody></table></div>
-<div class="panel"><h2>2. 本地离线模拟盘账本总览（赛道 A + 赛道 B）</h2>
+<div class="panel"><h2>2. 本地离线模拟盘账本总览（赛道 A + 赛道 B + 跨赛道联合）</h2>
 <table><thead><tr><th>账本目录</th><th>赛道</th><th>预设 / 策略</th><th>最新日期</th><th>期末总权益</th><th>累计收益率</th><th>最大回撤</th><th>运营看板</th></tr></thead>
 <tbody>{paper_rows_html or '<tr><td colspan="8">暂无离线模拟盘账本</td></tr>'}</tbody></table></div>
 <div class="panel"><h2>3. 标准 CLI 命令速查</h2>
@@ -567,6 +589,7 @@ python -m ts2.cli structural-invariance
 python -m ts2.cli st-delist-audit
 python -m ts2.cli quote-reconcile-audit
 python -m ts2.cli factor-decay-audit
+python -m ts2.cli turnover-frontier
 python -m ts2.cli neutral-enhance
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
@@ -581,6 +604,7 @@ python -m ts2.cli verify experiments/&lt;RUN1&gt; --replica experiments/&lt;RUN2
 python -m ts2.cli paper-roll paper_desk/ts2_2026_walkforward_2000w --start 2026-01-01 --end 2026-09-30 --capital 20000000 --accrue-rf-cash
 python -m ts2.cli paper-report paper_desk/ts2_2026_walkforward_2000w
 python -m ts2.cli crypto-paper-roll paper_desk/ts2_crypto_16m_100k --capital 100000 --cost-mult 1.0
+python -m ts2.cli joint-paper-roll paper_desk/ts2_joint_hrp_2000w --method hrp --capital 20000000 --cost-mult 1.0
 python -m ts2.cli briefing --date 2026-09-30</pre></div>
 </div></body></html>"""
     target.write_text(html, encoding="utf8")

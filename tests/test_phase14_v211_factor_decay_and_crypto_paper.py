@@ -157,7 +157,7 @@ def test_portal_discovers_both_track_a_and_track_b_paper_books(tmp_path) -> None
 
     portal_p = build_research_portal(DataPaths(experiments_root=exp_root, paper_root=paper_root))
     html = portal_p.read_text(encoding="utf8")
-    assert "本地离线模拟盘账本总览（赛道 A + 赛道 B）" in html
+    assert "本地离线模拟盘账本总览" in html
     assert "ashare_test" in html and "crypto_test" in html
     assert "../paper_desk/ashare_test/paper_dashboard.html" in html
     assert "../paper_desk/crypto_test/crypto_dashboard.html" in html

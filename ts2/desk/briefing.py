@@ -362,6 +362,23 @@ def generate_cross_track_briefing(
                     )
             break
 
+    for r in discovered_runs:
+        if r["track"] == "equities_turnover_frontier_2_12":
+            p_tf = Path(str(r["path"]))
+            if (p_tf / "turnover_frontier_summary.csv").exists():
+                tf = pd.read_csv(verify_experiment_file(p_tf, "turnover_frontier_summary.csv"))
+                s1 = tf[(tf["portfolio_line"] == "all4_long") & (tf["config"] == "n30_ts2_hyst") & (tf["cost_mult"] == 1.0)]
+                s3 = tf[(tf["portfolio_line"] == "all4_long") & (tf["config"] == "n30_ts2_hyst") & (tf["cost_mult"] == 3.0)]
+                if not s1.empty and not s3.empty:
+                    audit_badges.append(
+                        dict(
+                            label="A 股税后换手-成本帕累托前沿 (v2.12)",
+                            experiment_id=str(r["id"]),
+                            summary=f"默认 `n30_ts2_hyst` 年化换手 `{float(s1.iloc[0]['turnover_yr_2020_2025']):.2f}x`，3x 摩擦夏普留存 `{float(s3.iloc[0]['sharpe_retention_vs_1x']) * 100:.1f}%`",
+                        )
+                    )
+            break
+
     report: dict[str, object] = dict(
         generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         deployable=DEPLOYABLE,

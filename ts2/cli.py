@@ -36,6 +36,7 @@ from .desk.paper import (
     run_paper_plan,
 )
 from .desk.crypto_paper import roll_crypto_paper_book
+from .desk.joint_paper import roll_joint_paper_book
 from .desk.portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
 from .desk.walkforward import build_paper_book_dashboard, roll_paper_book_walkforward
 from .equities.capacity import DEFAULT_SLEEVE_CAPITALS, run_capacity_stress_study
@@ -49,6 +50,7 @@ from .equities.quote_reconcile import run_quote_reconcile_audit_study
 from .equities.st_delist_audit import run_st_delist_audit_study
 from .equities.structural_invariance import run_structural_invariance_study
 from .equities.study import run_equities_study
+from .equities.turnover_frontier import run_turnover_frontier_study
 from .intraday.ablation import run_intraday_ablation
 from .intraday.carry_stress import run_intraday_carry_stress_study
 from .intraday.maker_reversal import run_15m_maker_reversal_study
@@ -302,9 +304,10 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
         verified_runs += 1
         total_strategies += int(rep["strategies_verified"])  # type: ignore[arg-type]
 
-    # 4) Verify local offline paper books (Track A & Track B)
+    # 4) Verify local offline paper books (Track A, Track B & Joint Cross-Track)
     paper_books_checked = 0
     crypto_paper_books_checked = 0
+    joint_paper_books_checked = 0
     if paths.paper_root.exists():
         for bp in sorted(paths.paper_root.glob("*/paper_book.json")):
             bdoc = load_paper_book(bp.parent)
@@ -316,6 +319,11 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
             if cdoc.get("mode") != "OFFLINE_PAPER_ONLY" or float(cdoc.get("ending_equity", -1.0)) <= 0:
                 raise ValueError(f"invalid crypto paper book state in {cp}")
             crypto_paper_books_checked += 1
+        for jp in sorted(paths.paper_root.glob("*/joint_book.json")):
+            jdoc = json.loads(jp.read_text(encoding="utf8"))
+            if jdoc.get("mode") != "OFFLINE_PAPER_ONLY" or float(jdoc.get("ending_equity", -1.0)) <= 0:
+                raise ValueError(f"invalid joint paper book state in {jp}")
+            joint_paper_books_checked += 1
 
     return {
         "status": "healthy",
@@ -338,6 +346,7 @@ def run_system_doctor(paths: DataPaths | None = None) -> dict[str, object]:
         "total_experiment_strategies_verified": total_strategies,
         "paper_books_verified": paper_books_checked,
         "crypto_paper_books_verified": crypto_paper_books_checked,
+        "joint_paper_books_verified": joint_paper_books_checked,
     }
 
 
@@ -371,6 +380,9 @@ def main(argv: list[str] | None = None) -> int:
     p_qr.add_argument("--capital", type=float, default=20_000_000.0)
 
     sub.add_parser("factor-decay-audit", help="Run A-share multi-horizon (1m/2m/3m/6m) factor decay & yearly RankIC audit")
+
+    p_tf = sub.add_parser("turnover-frontier", help="Run A-share 9-config after-tax turnover-cost Pareto frontier audit")
+    p_tf.add_argument("--capital", type=float, default=20_000_000.0)
 
     p_ne = sub.add_parser("neutral-enhance", help="Run after-tax discrete IC/IM dynamic band residual-downvol & RF cash study")
     p_ne.add_argument("--capital", type=float, default=20_000_000.0)
@@ -459,6 +471,13 @@ def main(argv: list[str] | None = None) -> int:
     p_cpr.add_argument("--cost-mult", type=float, default=1.0)
     p_cpr.add_argument("--no-overwrite", action="store_true")
 
+    p_jpr = sub.add_parser("joint-paper-roll", help="Run cross-track unified offline joint paper book via RiskGuard")
+    p_jpr.add_argument("book_dir", type=Path)
+    p_jpr.add_argument("--method", default="hrp")
+    p_jpr.add_argument("--capital", type=float, default=20_000_000.0)
+    p_jpr.add_argument("--cost-mult", type=float, default=1.0)
+    p_jpr.add_argument("--no-overwrite", action="store_true")
+
     p_ip = sub.add_parser("intraday-preview", help="Preview causal intraday PA + Microstructure diagnostic card")
     p_ip.add_argument("--symbol", default="BTCUSDT")
     p_ip.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
@@ -519,6 +538,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "factor-decay-audit":
         out = run_factor_decay_audit_study()
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "turnover-frontier":
+        out = run_turnover_frontier_study(capital=args.capital)
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
@@ -632,6 +656,15 @@ def main(argv: list[str] | None = None) -> int:
             args.book_dir,
             start_date=args.start,
             end_date=args.end,
+            capital=args.capital,
+            cost_mult=args.cost_mult,
+            overwrite=not args.no_overwrite,
+        )
+        print(json.dumps({"nav_csv": str(nav_p), "markdown": str(md_p), "summary": summ}, indent=2, ensure_ascii=False))
+    elif args.cmd == "joint-paper-roll":
+        nav_p, md_p, summ = roll_joint_paper_book(
+            args.book_dir,
+            method=args.method,
             capital=args.capital,
             cost_mult=args.cost_mult,
             overwrite=not args.no_overwrite,
