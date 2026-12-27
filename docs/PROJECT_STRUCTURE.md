@@ -2,7 +2,7 @@
 
 本目录（`d:\交易系统2.0`）实现双赛道统一的深模块量化研究、回测审计与本地离线模拟盘系统 `ts2`，严格以只读方式消费上游 SHA256 校验归档数据，零外部网络依赖、零实盘私钥、全实验批次不可变登记与 `--replica` 双跑逐字节复现。
 
-## 1. 顶层目录布局（截至 v2.25）
+## 1. 顶层目录布局（截至 v2.26）
 
 ```text
 d:\交易系统2.0\
@@ -13,7 +13,7 @@ d:\交易系统2.0\
 ├── ts2/                              # 核心深模块源码包
 │   ├── __init__.py
 │   ├── config.py                     # 只读上游路径契约、交易摩擦常数与安全不变量 (DEPLOYABLE=False)
-│   ├── cli.py                        # 统一 59 子命令入口 (新增 joint-rebal-audit / status-summary)
+│   ├── cli.py                        # 统一 61 子命令入口 (新增 factor-corr-audit / intraday-seasonality-audit)
 │   ├── data/                         # 共享深模块 1：时点因果只读数据底座 (CausalStore)
 │   │   ├── ashare.py                 # A 股行情/完整 OHLCV/财报/股本/申万行业/三大指数/CH-3/三大宽基 ETF/现金分红双层 SHA256 加载
 │   │   ├── intraday.py               # Binance USD-M 多周期 K 线 (taker_buy_volume/count)、8h 费率 .CHECKSUM 加载与 1h->4h/1d 完备桶重采样
@@ -38,6 +38,7 @@ d:\交易系统2.0\
 │   │   ├── st_delist_audit.py        # A 股 ST 三源盲区交叉核验 (主面板 vs Qlib vs Baostock) 与极端退市核销 (-50%/-80%/-100%) 压力审计
 │   │   ├── quote_reconcile.py        # A 股 2020–2025 月边界独立第三方行情 (boundary) 交叉对账与组合报价替换复核审计
 │   │   ├── factor_decay.py           # A 股一梯队因子与总分多持有期 (1m/2m/3m/6m) RankIC 衰减与逐年稳定度审计
+│   │   ├── factor_correlation_stability.py # A 股逐月×市值带 VIF 漂移、成对相关稳定性与覆盖率审计
 │   │   ├── turnover_frontier.py      # A 股 9 组持仓宽度×留仓迟滞税后换手-成本帕累托前沿 (1x/2x/3x) 审计
 │   │   ├── regime_diagnostics.py     # A 股严格滞后因果宏观/风格状态机、2026 CH-3 风格脱钩归因与条件 RankIC 审计
 │   │   ├── neutral_risk_overlay.py   # A 股中性线 6 套严格因果风控叠层消融与 15bps 切换摩擦审计
@@ -53,6 +54,7 @@ d:\交易系统2.0\
 │   │   ├── exec_stress.py            # 16m 4H 微观趋势与多币核心 8 档执行退化/插针滑点压力审计
 │   │   ├── blend_sensitivity.py      # 16m 跨币自适应混合层 48 组参数高原与静态零参数基准对照审计
 │   │   ├── trade_diagnostics.py      # 赛道 B 逐笔交易级分布、去极值留存与 2,000 次蒙特卡洛路径重排压测
+│   │   ├── funding_seasonality_audit.py # 赛道 B 24/7 UTC 4H 时段槽位、周末效应与亚欧美开仓会话归因审计
 │   │   ├── trend.py                  # 无止盈封顶 4H 唐奇安趋势 + 吊灯移动止损 + 零前视微观结构门控引擎
 │   │   ├── mtf_exec.py               # 跨周期 4H 微观趋势信号 + 1H 原生被动回踩限价 Maker 与主动订单流防踏空混合执行引擎
 │   │   ├── maker_reversal.py         # 15m 震荡区间冻结价值区边缘拒绝 + 双边被动驻留 Maker 限价入场与冻结 POC 回归消融引擎
@@ -90,7 +92,7 @@ d:\交易系统2.0\
 │       ├── paper_reconcile.py        # 本地离线模拟盘 vs 封印研究回测逐日跟踪误差对账器
 │       ├── briefing.py               # 双赛道时点因果联合研究与风控简报生成器 (Markdown + JSON，零外链)
 │       └── portal.py                 # 双跑 SHA256 指纹自动折叠配对门户 (portal.html)、置顶旗舰记分卡与净值+水下回撤双 SVG 看板
-├── tests/                            # 145 项覆盖阶段 1–28 深模块外部契约与防前视不变性的自动化回归测试
+├── tests/                            # 152 项覆盖阶段 1–29 深模块外部契约与防前视不变性的自动化回归测试
 │   ├── test_phase1_data_and_audit.py
 │   ├── test_phase2_equities.py
 │   ├── test_phase3_intraday.py
@@ -118,7 +120,8 @@ d:\交易系统2.0\
 │   ├── test_phase25_v222_ashare_exec_stress_and_paper_reconcile.py
 │   ├── test_phase26_v223_basis_stress_and_config_lock.py
 │   ├── test_phase27_v224_band_attribution_and_trade_diagnostics.py
-│   └── test_phase28_v225_rebal_friction_and_status_summary.py
+│   ├── test_phase28_v225_rebal_friction_and_status_summary.py
+│   └── test_phase29_v226_factor_corr_and_seasonality.py
 ├── docs/                             # 因子蓝图、架构文档、技术规范与阶段审计日志
 │   ├── EFFECTIVE_FACTORS_AND_INDICATORS.md
 │   ├── ARCHITECTURE_2_0.md

@@ -137,7 +137,7 @@ def collect_system_status_summary(
     # 4) Latest daily-ops status
     ops_rep = _read_json_safe(ops_dir / "latest_ops.json")
     ops_status = str(ops_rep.get("overall_status", "missing")) if ops_rep else "missing"
-    ops_date = str(ops_rep.get("as_of_equity_date", "—")) if ops_rep else "—"
+    ops_date = str(ops_rep.get("as_of_equity_date") or ops_rep.get("run_tag") or "—") if ops_rep else "—"
     if ops_rep is not None and ops_status == "HEALTHY_COMPLETE":
         checks.append(dict(name="daily_ops", status="PASS", detail=f"HEALTHY_COMPLETE (date={ops_date})"))
     else:
@@ -148,7 +148,7 @@ def collect_system_status_summary(
     if rec_rep is None:
         checks.append(dict(name="paper_reconcile", status="WARN", detail="未找到 latest_paper_reconcile.json"))
     else:
-        books = list(rec_rep.get("books") or rec_rep.get("results") or [])
+        books = list(rec_rep.get("items") or rec_rep.get("books") or rec_rep.get("results") or [])
         bad = [
             str(b.get("book_name", "?"))
             for b in books

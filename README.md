@@ -40,6 +40,7 @@ python -m ts2.cli structural-invariance
 python -m ts2.cli st-delist-audit
 python -m ts2.cli quote-reconcile-audit
 python -m ts2.cli factor-decay-audit
+python -m ts2.cli factor-corr-audit --replica
 python -m ts2.cli turnover-frontier
 python -m ts2.cli regime-diagnostics
 python -m ts2.cli neutral-enhance
@@ -60,6 +61,7 @@ python -m ts2.cli intraday-carry-stress
 python -m ts2.cli intraday-exec-stress
 python -m ts2.cli intraday-blend-sensitivity
 python -m ts2.cli intraday-trade-diagnostics --replica
+python -m ts2.cli intraday-seasonality-audit --replica
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum

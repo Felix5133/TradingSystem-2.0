@@ -300,6 +300,23 @@ def collect_executive_dossier(
             except Exception:
                 pass
 
+    if "equities_factor_corr_stability_2_26" in by_track:
+        r = by_track["equities_factor_corr_stability_2_26"]
+        tj_p = Path(str(r["path"])) / "tests.json"
+        if tj_p.exists():
+            try:
+                tj = json.loads(verify_experiment_file(Path(str(r["path"])), "tests.json").read_text(encoding="utf8"))
+                pk_v = float(tj.get("overall_peak_vif", 0.0))
+                _add_row(
+                    track_a_rows,
+                    "一梯队因子跨期 VIF 漂移与相关稳定性 (v2.26)",
+                    str(r["id"]),
+                    f"全期峰值 VIF {pk_v:.3f}，≥1.5 越界 {int(tj.get('total_breach_1p5_recipe_band_months', 0))} 组月，最低覆盖 {float(tj.get('min_factor_coverage_rate', 0.0)) * 100:.1f}%",
+                    "PASS" if pk_v < 1.5 else "VERIFIED",
+                )
+            except Exception:
+                pass
+
     # --- Track B ---
     for rb_trk in ("intraday_4h_plateau_and_multi_crypto_robustness_2_3", "intraday_robustness_2_3"):
         if rb_trk in by_track:
@@ -385,6 +402,22 @@ def collect_executive_dossier(
                     str(r["id"]),
                     f"合池 {int(tj.get('combined_1x_n_trades', 0))} 笔，PF {float(tj.get('combined_1x_profit_factor', 0.0)):.2f}，去 Top-3 留存 {float(tj.get('combined_1x_drop_top3_retention', 0.0)) * 100:.1f}%，MC P95 回撤 {float(tj.get('combined_1x_mc_max_dd_p95', 0.0)) * 100:.2f}%",
                     "PASS" if float(tj.get("combined_1x_profit_factor", 0.0)) >= 1.2 else "VERIFIED",
+                )
+            except Exception:
+                pass
+
+    if "intraday_seasonality_2_26" in by_track:
+        r = by_track["intraday_seasonality_2_26"]
+        tj_p = Path(str(r["path"])) / "tests.json"
+        if tj_p.exists():
+            try:
+                tj = json.loads(verify_experiment_file(Path(str(r["path"])), "tests.json").read_text(encoding="utf8"))
+                _add_row(
+                    track_b_rows,
+                    "24/7 时段/星期效应与开仓会话归因 (v2.26)",
+                    str(r["id"]),
+                    f"最佳 UTC 4H 槽位 {int(tj.get('multi_best_utc_4h_slot', -1)):02d}:00，周末收益占比 {float(tj.get('multi_weekend_share_of_return', 0.0)) * 100:.1f}%，最佳入场会话 `{tj.get('combined_best_entry_session', '—')}`",
+                    "VERIFIED",
                 )
             except Exception:
                 pass

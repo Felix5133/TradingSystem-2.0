@@ -54,6 +54,7 @@ from .equities.band_attribution_audit import run_band_attribution_audit_study
 from .equities.basis_stress_audit import run_basis_stress_audit_study
 from .equities.dividend_alpha import run_dividend_factor_ablation_study
 from .equities.execution_stress_audit import run_ashare_exec_stress_study
+from .equities.factor_correlation_stability import run_factor_corr_audit_study
 from .equities.factor_decay import run_factor_decay_audit_study
 from .equities.factor_expansion import run_factor_expansion_study
 from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_reality_study
@@ -73,6 +74,7 @@ from .intraday.ablation import run_intraday_ablation
 from .intraday.blend_sensitivity import run_intraday_blend_sensitivity_study
 from .intraday.carry_stress import run_intraday_carry_stress_study
 from .intraday.exec_stress import run_intraday_exec_stress_study
+from .intraday.funding_seasonality_audit import run_intraday_seasonality_audit_study
 from .intraday.maker_reversal import run_15m_maker_reversal_study
 from .intraday.mtf_exec import run_mtf_execution_study
 from .intraday.robustness import run_intraday_robustness_study
@@ -424,6 +426,13 @@ def main(argv: list[str] | None = None) -> int:
     p_td.add_argument("--seed", type=int, default=20260401)
     p_td.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
 
+    p_fc = sub.add_parser("factor-corr-audit", help="Run Track A yearly VIF drift, pairwise Spearman corr stability & coverage audit")
+    p_fc.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
+
+    p_is = sub.add_parser("intraday-seasonality-audit", help="Run Track B 24/7 UTC 4H slot, weekday/weekend & entry-session quality audit")
+    p_is.add_argument("--robustness-exp", type=Path, default=None)
+    p_is.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
+
     p_ne = sub.add_parser("neutral-enhance", help="Run after-tax discrete IC/IM dynamic band residual-downvol & RF cash study")
     p_ne.add_argument("--capital", type=float, default=20_000_000.0)
 
@@ -678,6 +687,36 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "factor-corr-audit":
+        out1 = run_factor_corr_audit_study()
+        _seal_dashboard(out1)
+        payload_fc: dict[str, object] = {"status": "ok", "experiment_dir": str(out1)}
+        if args.replica:
+            out2 = run_factor_corr_audit_study()
+            _seal_dashboard(out2)
+            vrep = verify_experiment(out1, replica_dir=out2)
+            payload_fc["replica_dir"] = str(out2)
+            payload_fc["replica_matched"] = bool(vrep.get("replica_matched", False))
+            payload_fc["verify"] = vrep
+        build_research_portal()
+        print(json.dumps(payload_fc, indent=2, ensure_ascii=False))
+        if args.replica and not payload_fc["replica_matched"]:
+            return 1
+    elif args.cmd == "intraday-seasonality-audit":
+        out1 = run_intraday_seasonality_audit_study(robustness_exp_dir=args.robustness_exp)
+        _seal_dashboard(out1)
+        payload_is: dict[str, object] = {"status": "ok", "experiment_dir": str(out1)}
+        if args.replica:
+            out2 = run_intraday_seasonality_audit_study(robustness_exp_dir=args.robustness_exp)
+            _seal_dashboard(out2)
+            vrep = verify_experiment(out1, replica_dir=out2)
+            payload_is["replica_dir"] = str(out2)
+            payload_is["replica_matched"] = bool(vrep.get("replica_matched", False))
+            payload_is["verify"] = vrep
+        build_research_portal()
+        print(json.dumps(payload_is, indent=2, ensure_ascii=False))
+        if args.replica and not payload_is["replica_matched"]:
+            return 1
     elif args.cmd == "turnover-frontier":
         out = run_turnover_frontier_study(capital=args.capital)
         _seal_dashboard(out)
