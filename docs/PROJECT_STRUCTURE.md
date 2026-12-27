@@ -2,7 +2,7 @@
 
 本目录（`d:\交易系统2.0`）实现双赛道统一的深模块量化研究、回测审计与本地离线模拟盘系统 `ts2`，严格以只读方式消费上游 SHA256 校验归档数据，零外部网络依赖、零实盘私钥、全实验批次不可变登记与 `--replica` 双跑逐字节复现。
 
-## 1. 顶层目录布局（截至 v2.20）
+## 1. 顶层目录布局（截至 v2.21）
 
 ```text
 d:\交易系统2.0\
@@ -13,7 +13,7 @@ d:\交易系统2.0\
 ├── ts2/                              # 核心深模块源码包
 │   ├── __init__.py
 │   ├── config.py                     # 只读上游路径契约、交易摩擦常数与安全不变量 (DEPLOYABLE=False)
-│   ├── cli.py                        # 统一 48 子命令入口 (新增 joint-scale-audit / calendar-report)
+│   ├── cli.py                        # 统一 51 子命令入口 (新增 drift-monitor / export-audit-bundle / verify-audit-bundle)
 │   ├── data/                         # 共享深模块 1：时点因果只读数据底座 (CausalStore)
 │   │   ├── ashare.py                 # A 股行情/完整 OHLCV/财报/股本/申万行业/三大指数/CH-3/三大宽基 ETF/现金分红双层 SHA256 加载
 │   │   ├── intraday.py               # Binance USD-M 多周期 K 线 (taker_buy_volume/count)、8h 费率 .CHECKSUM 加载与 1h->4h/1d 完备桶重采样
@@ -62,11 +62,13 @@ d:\交易系统2.0\
 │   │   ├── guard.py                  # RiskGuard 硬风控网关（单子策略上限、相关簇上限、波动率/尾部 CVaR 缩放与回撤熔断）
 │   │   ├── joint_stress.py           # 跨赛道相关性归 1 与同步尾部危机确定性压力审计（裸组合 vs RiskGuard）
 │   │   ├── joint_scale_audit.py      # 跨赛道 5 档资金规模 (2M..50M CNY) 期指 vs ETF 融券可执行性与起投门槛审计
+│   │   ├── drift_monitor.py          # 四大旗舰严格因果滚动夏普/波动、下行 CUSUM 漂移与跨赛道相关监测
 │   │   └── production_gate.py        # 跨赛道税后实盘口径网关 (1x/2x 联合摩擦、双机构预算核心与 2,000 次环形区块自助尾部风险压测)
 │   ├── audit/                        # 共享深模块 3：不可变实验登记、独立复现核验、多重检验与回撤四因子解剖
 │   │   ├── registry.py               # ExperimentRun 上下文（先写 protocol.json，结束封印 complete.json / 异常保留 failed.json）
 │   │   ├── verify.py                 # 独立 SHA256 清单核验、零前视时序、净值费用恒等式与 --replica 双跑逐字节一致性核验
 │   │   ├── ledger_audit.py           # 全量已封印实验与全部配对双跑独立深度审计 (audit-all)
+│   │   ├── bundle_export.py          # 机构级自包含离线合规证据包打包与内存独立验包器
 │   │   ├── calendar_report.py        # 四大旗舰自然年×12月收益热力日历与水下恢复周期诊断报告
 │   │   ├── stats.py                  # Newey-West HAC t 检验、Benjamini-Yekutieli FDR、PSR/DSR、CSCV PBO 与 CH-3 归因
 │   │   ├── dossier.py                # 机构级一页式尽调白皮书生成器 (JSON / MD / 零外链暗色 HTML)
@@ -80,7 +82,7 @@ d:\交易系统2.0\
 │       ├── ops_pipeline.py           # 一键 5 步只读日终运营流水线 (doctor / briefing / board / dossier / portal)
 │       ├── briefing.py               # 双赛道时点因果联合研究与风控简报生成器 (Markdown + JSON，零外链)
 │       └── portal.py                 # 双跑 SHA256 指纹自动折叠配对门户 (portal.html)、置顶旗舰记分卡与净值+水下回撤双 SVG 看板
-├── tests/                            # 110 项覆盖阶段 1–23 深模块外部契约与防前视不变性的自动化回归测试
+├── tests/                            # 117 项覆盖阶段 1–24 深模块外部契约与防前视不变性的自动化回归测试
 │   ├── test_phase1_data_and_audit.py
 │   ├── test_phase2_equities.py
 │   ├── test_phase3_intraday.py
@@ -103,7 +105,8 @@ d:\交易系统2.0\
 │   ├── test_phase20_v217_timing_and_daily_ops.py
 │   ├── test_phase21_v218_weight_lofo_and_audit_all.py
 │   ├── test_phase22_v219_blend_plateau_and_ingest_contract.py
-│   └── test_phase23_v220_joint_scale_and_calendar.py
+│   ├── test_phase23_v220_joint_scale_and_calendar.py
+│   └── test_phase24_v221_drift_monitor_and_audit_bundle.py
 ├── docs/                             # 因子蓝图、架构文档、技术规范与阶段审计日志
 │   ├── EFFECTIVE_FACTORS_AND_INDICATORS.md
 │   ├── ARCHITECTURE_2_0.md
@@ -120,10 +123,10 @@ d:\交易系统2.0\
 └── paper_desk/                       # [Git 忽略本地产物] 本地离线模拟盘账本、盯市历史与跨赛道联合简报
 ```
 
-## 2. 全套 48 项 CLI 命令速查
+## 2. 全套 51 项 CLI 命令速查
 
 ```powershell
-# 1. 运行全量 110 项单元与集成测试 / 全局只读上游 SHA256 与实验完整性自检 / 未来封存集准入校验
+# 1. 运行全量 117 项单元与集成测试 / 全局只读上游 SHA256 与实验完整性自检 / 未来封存集准入校验
 python -m pytest -v
 python -m ts2.cli doctor
 python -m ts2.cli check-ingest-readiness
@@ -162,7 +165,10 @@ python -m ts2.cli intraday-preview --symbol BTCUSDT --interval 4h
 python -m ts2.cli production-gate
 python -m ts2.cli joint-stress-audit
 python -m ts2.cli joint-scale-audit
+python -m ts2.cli drift-monitor
 python -m ts2.cli calendar-report
+python -m ts2.cli export-audit-bundle
+python -m ts2.cli verify-audit-bundle paper_desk/bundles/<BUNDLE>.zip
 python -m ts2.cli portfolio-gate --equities-exp experiments/<EQ_UUID> --intraday-exp experiments/<IN_UUID>
 python -m ts2.cli drawdown-anatomy --equities-exp experiments/<EQ_UUID> --intraday-exp experiments/<IN_UUID> --gate-exp experiments/<GATE_UUID>
 python -m ts2.cli verify experiments/<RUN1> --replica experiments/<RUN2>

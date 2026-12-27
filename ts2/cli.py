@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .audit.bundle_export import export_audit_bundle, verify_audit_bundle
 from .audit.calendar_report import export_monthly_calendar_report
 from .audit.dossier import export_executive_dossier
 from .audit.drawdown_anatomy import run_drawdown_anatomy_study
@@ -71,6 +72,7 @@ from .intraday.mtf_exec import run_mtf_execution_study
 from .intraday.robustness import run_intraday_robustness_study
 from .intraday.ts_momentum import run_intraday_ts_momentum_study
 from .risk.allocator import ALLOCATION_METHODS
+from .risk.drift_monitor import run_drift_monitor_study
 from .risk.guard import replay_guarded_portfolio
 from .risk.joint_scale_audit import JOINT_SCALE_CAPITALS, run_joint_scale_audit_study
 from .risk.joint_stress import run_joint_stress_audit_study
@@ -485,6 +487,19 @@ def main(argv: list[str] | None = None) -> int:
     p_cal = sub.add_parser("calendar-report", help="Export 4-flagship monthly return heatmap calendar & underwater recovery report")
     p_cal.add_argument("--output-dir", type=Path, default=None)
 
+    p_dm = sub.add_parser("drift-monitor", help="Run Cross-Track causal rolling drift & downside CUSUM decay monitor")
+    p_dm.add_argument("--neutral-exp", type=Path, default=None)
+    p_dm.add_argument("--equities-exp", type=Path, default=None)
+    p_dm.add_argument("--robustness-exp", type=Path, default=None)
+    p_dm.add_argument("--prod-gate-exp", type=Path, default=None)
+
+    p_eab = sub.add_parser("export-audit-bundle", help="Export SHA256-sealed offline compliance audit bundle zip")
+    p_eab.add_argument("--output-dir", type=Path, default=None)
+    p_eab.add_argument("--tag", default=None)
+
+    p_vab = sub.add_parser("verify-audit-bundle", help="Independently verify a compliance audit bundle zip in memory")
+    p_vab.add_argument("bundle_zip", type=Path)
+
     p_da = sub.add_parser("drawdown-anatomy", help="Run Cross-Track Top-5 Drawdown 4-Factor Carino Anatomy & Crisis Stress study")
     p_da.add_argument("--equities-exp", type=Path, required=True)
     p_da.add_argument("--intraday-exp", type=Path, default=None)
@@ -789,6 +804,35 @@ def main(argv: list[str] | None = None) -> int:
                 ensure_ascii=False,
             )
         )
+    elif args.cmd == "drift-monitor":
+        out = run_drift_monitor_study(
+            neutral_exp_dir=args.neutral_exp,
+            equities_exp_dir=args.equities_exp,
+            robustness_exp_dir=args.robustness_exp,
+            prod_gate_exp_dir=args.prod_gate_exp,
+        )
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "export-audit-bundle":
+        zp, mp, man = export_audit_bundle(output_dir=args.output_dir, bundle_tag=args.tag)
+        print(
+            json.dumps(
+                {
+                    "zip": str(zp),
+                    "manifest": str(mp),
+                    "file_count": man["file_count"],
+                    "sealed_experiments_count": man["sealed_experiments_count"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+    elif args.cmd == "verify-audit-bundle":
+        rep = verify_audit_bundle(args.bundle_zip)
+        print(json.dumps(rep, indent=2, ensure_ascii=False))
+        if not rep["valid"]:
+            return 1
     elif args.cmd == "drawdown-anatomy":
         out = run_drawdown_anatomy_study(
             args.equities_exp,

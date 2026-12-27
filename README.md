@@ -76,7 +76,10 @@ python -m ts2.cli daily-ops --date 2026-09-30
 python -m ts2.cli production-gate
 python -m ts2.cli joint-stress-audit
 python -m ts2.cli joint-scale-audit
+python -m ts2.cli drift-monitor
 python -m ts2.cli calendar-report
+python -m ts2.cli export-audit-bundle
+python -m ts2.cli verify-audit-bundle paper_desk/bundles/<BUNDLE>.zip
 python -m ts2.cli portfolio-gate --equities-exp experiments/<EQ_UUID> --intraday-exp experiments/<IN_UUID>
 python -m ts2.cli drawdown-anatomy --equities-exp experiments/<EQ_UUID> --intraday-exp experiments/<IN_UUID> --gate-exp experiments/<GATE_UUID>
 python -m ts2.cli portal

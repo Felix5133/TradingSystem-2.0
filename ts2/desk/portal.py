@@ -236,6 +236,9 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("blend_plateau_grid.csv", "跨币混合层 48 组网格与静态零参数对照全量明细"),
             ("scale_vehicle_comparison.csv", "跨赛道 5 档资本规模对冲工具胜出对照与最小起投门槛"),
             ("joint_scale_summary.csv", "跨赛道 5 档资本规模 × 对冲工具 × 配置器全量可执行性矩阵"),
+            ("drift_summary.csv", "四大旗舰严格因果滚动夏普/波动与 CUSUM 下行漂移监测汇总"),
+            ("cross_track_corr_drift.csv", "跨赛道 60 日滚动相关系数漂移与脱钩监测"),
+            ("cusum_alerts.csv", "策略 CUSUM 下行漂移预警与峰值明细"),
             ("production_gate_summary.csv", "跨赛道税后实盘口径袖套配置与硬风控网关汇总 (1x vs 2x 联合摩擦)"),
             ("bootstrap_tail_risk.csv", "2,000 次环形区块自助 (Circular Block Bootstrap) VaR / CVaR / 溃疡指数与年度回撤越界概率"),
             ("joint_friction_retention.csv", "跨赛道配置器 1x vs 2x 联合摩擦夏普留存率与年化拖累对比"),
@@ -685,6 +688,7 @@ python -m ts2.cli intraday-ts-momentum
 python -m ts2.cli production-gate
 python -m ts2.cli joint-stress-audit
 python -m ts2.cli joint-scale-audit
+python -m ts2.cli drift-monitor
 python -m ts2.cli portfolio-gate --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt;
 python -m ts2.cli drawdown-anatomy --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt; --gate-exp experiments/&lt;GATE_UUID&gt;
 python -m ts2.cli verify experiments/&lt;RUN1&gt; --replica experiments/&lt;RUN2&gt;
@@ -698,6 +702,8 @@ python -m ts2.cli briefing --date 2026-09-30
 python -m ts2.cli export-dossier
 python -m ts2.cli calendar-report
 python -m ts2.cli check-ingest-readiness
+python -m ts2.cli export-audit-bundle
+python -m ts2.cli verify-audit-bundle paper_desk/bundles/&lt;BUNDLE&gt;.zip
 python -m ts2.cli daily-ops --date 2026-09-30</pre></div>
 </div></body></html>"""
     target.write_text(html, encoding="utf8")

@@ -395,6 +395,23 @@ def collect_executive_dossier(
                 "VERIFIED",
             )
 
+    if "cross_track_drift_monitor_2_21" in by_track:
+        r = by_track["cross_track_drift_monitor_2_21"]
+        ds_df = _safe_csv(Path(str(r["path"])), "drift_summary.csv")
+        cd_df = _safe_csv(Path(str(r["path"])), "cross_track_corr_drift.csv")
+        if ds_df is not None and not ds_df.empty:
+            n_alert = int((ds_df["end_status"] == "DRIFT_ALERT").sum())
+            corr_txt = ""
+            if cd_df is not None and not cd_df.empty:
+                corr_txt = f"，60d 跨赛道期末相关 {float(cd_df.iloc[0]['end_corr']):+.3f}"
+            _add_row(
+                risk_rows,
+                "四大旗舰滚动漂移与 CUSUM 衰减监测 (v2.21)",
+                str(r["id"]),
+                f"期末告警策略 {n_alert}/{len(ds_df)}{corr_txt}",
+                "PASS" if n_alert == 0 else "WATCH",
+            )
+
     paper_books = discover_paper_books(paths.paper_root)
 
     return dict(
