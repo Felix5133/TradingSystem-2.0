@@ -95,7 +95,7 @@ def build_crypto_paper_dashboard(book_dir: Path) -> Path:
             trades_html = f'<div class="panel"><h2>3. 最近 30 笔成交记录明细</h2>{_df_to_html_table(t_df[keep_cols].tail(30).reset_index(drop=True), max_rows=30)}</div>'
 
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    alert_bars = int((nav_df["alerts"].fillna("").astype(str) != "").sum()) if "alerts" in nav_df.columns else 0
+    alert_bars = int((nav_df["alerts"].astype("object").fillna("").astype(str) != "").sum()) if "alerts" in nav_df.columns else 0
 
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8" />

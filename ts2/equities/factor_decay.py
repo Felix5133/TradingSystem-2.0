@@ -96,8 +96,8 @@ def _monthly_spearman_ic(x: np.ndarray, y: np.ndarray) -> float:
         return float("nan")
     rx = pd.Series(x[mask]).rank(method="average").to_numpy(dtype=float)
     ry = pd.Series(y[mask]).rank(method="average").to_numpy(dtype=float)
-    rx -= rx.mean()
-    ry -= ry.mean()
+    rx = rx - rx.mean()
+    ry = ry - ry.mean()
     denom = float(np.sqrt(np.sum(rx * rx) * np.sum(ry * ry)))
     if denom <= 1e-12:
         return float("nan")
