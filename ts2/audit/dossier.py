@@ -239,6 +239,21 @@ def collect_executive_dossier(
                     "PASS",
                 )
 
+    if "equities_weight_perturbation_2_18" in by_track:
+        r = by_track["equities_weight_perturbation_2_18"]
+        pe = _safe_csv(Path(str(r["path"])), "perturbation_envelope_summary.csv")
+        if pe is not None:
+            sub_l = pe[pe["portfolio_line"] == "all4_long"]
+            if not sub_l.empty:
+                rl = sub_l.iloc[0]
+                _add_row(
+                    track_a_rows,
+                    "逐因子剔除 (LOFO) 与 ±20% 权重扰动 (v2.18)",
+                    str(r["id"]),
+                    f"纯等权夏普留存 {float(rl['equal_weight_retention']) * 100:.1f}%，±20% 扰动留存 {float(rl['min_retention']) * 100:.1f}%–{float(rl['max_retention']) * 100:.1f}%",
+                    "PASS",
+                )
+
     # --- Track B ---
     for rb_trk in ("intraday_4h_plateau_and_multi_crypto_robustness_2_3", "intraday_robustness_2_3"):
         if rb_trk in by_track:

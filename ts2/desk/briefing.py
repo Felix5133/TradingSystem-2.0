@@ -525,6 +525,26 @@ def generate_cross_track_briefing(
                     )
             break
 
+    for r in discovered_runs:
+        if r["track"] == "equities_weight_perturbation_2_18":
+            p_wp = Path(str(r["path"]))
+            if (p_wp / "perturbation_envelope_summary.csv").exists():
+                pe_df = pd.read_csv(verify_experiment_file(p_wp, "perturbation_envelope_summary.csv"))
+                sub_l = pe_df[pe_df["portfolio_line"] == "all4_long"]
+                if not sub_l.empty:
+                    row_l = sub_l.iloc[0]
+                    audit_badges.append(
+                        dict(
+                            label="A 股 LOFO 与 ±20% 权重扰动稳健性 (v2.18)",
+                            experiment_id=str(r["id"]),
+                            summary=(
+                                f"`all4_long` 纯等权夏普留存 `{float(row_l['equal_weight_retention']) * 100:.1f}%`；"
+                                f"10 组 ±20% 扰动夏普留存 `{float(row_l['min_retention']) * 100:.1f}% ~ {float(row_l['max_retention']) * 100:.1f}%`"
+                            ),
+                        )
+                    )
+            break
+
     report: dict[str, object] = dict(
         generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         deployable=DEPLOYABLE,

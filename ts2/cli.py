@@ -11,6 +11,7 @@ import pandas as pd
 
 from .audit.dossier import export_executive_dossier
 from .audit.drawdown_anatomy import run_drawdown_anatomy_study
+from .audit.ledger_audit import run_global_experiment_audit
 from .audit.registry import ExperimentRun, save_json
 from .audit.stats import evaluate_matrix
 from .audit.verify import verify_experiment
@@ -58,6 +59,7 @@ from .equities.st_delist_audit import run_st_delist_audit_study
 from .equities.structural_invariance import run_structural_invariance_study
 from .equities.study import run_equities_study
 from .equities.turnover_frontier import run_turnover_frontier_study
+from .equities.weight_perturbation_audit import run_weight_perturbation_audit_study
 from .intraday.ablation import run_intraday_ablation
 from .intraday.carry_stress import run_intraday_carry_stress_study
 from .intraday.exec_stress import run_intraday_exec_stress_study
@@ -411,6 +413,9 @@ def main(argv: list[str] | None = None) -> int:
     p_rt = sub.add_parser("rebalance-timing-audit", help="Run A-share 4-tranche timing-luck & T+1..T+5 lag decay audit")
     p_rt.add_argument("--capital", type=float, default=20_000_000.0)
 
+    p_wp = sub.add_parser("weight-perturbation-audit", help="Run A-share LOFO, naive equal-weight & +-20% perturbation audit")
+    p_wp.add_argument("--capital", type=float, default=20_000_000.0)
+
     p_in = sub.add_parser("intraday-ablate", help="Run Track B intraday Price Action & Microstructure ablation")
     p_in.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
     p_in.add_argument("--interval", default="15m", choices=["15m", "1h", "4h"])
@@ -465,6 +470,9 @@ def main(argv: list[str] | None = None) -> int:
     p_vf = sub.add_parser("verify", help="Independently audit an experiment directory and optional replica")
     p_vf.add_argument("experiment_dir", type=Path)
     p_vf.add_argument("--replica", type=Path, default=None)
+
+    p_aa = sub.add_parser("audit-all", help="Independently audit every sealed experiment & paired replica group")
+    p_aa.add_argument("--output-dir", type=Path, default=None)
 
     sub.add_parser("doctor", help="Run global read-only upstream SHA256, experiment, and offline safety audit")
     sub.add_parser("portal", help="Rebuild unified offline HTML research portal")
@@ -628,6 +636,11 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "weight-perturbation-audit":
+        out = run_weight_perturbation_audit_study(capital=args.capital)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
     elif args.cmd == "intraday-ablate":
         high_tf = INTRADAY_TF_PAIR[args.interval]
         months = tuple(args.months) if args.months else None
@@ -714,6 +727,25 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "verify":
         rep = verify_experiment(args.experiment_dir, replica_dir=args.replica)
         print(json.dumps(rep, indent=2, ensure_ascii=False))
+    elif args.cmd == "audit-all":
+        jp, mp, rep = run_global_experiment_audit(output_dir=args.output_dir)
+        print(
+            json.dumps(
+                {
+                    "json": str(jp),
+                    "markdown": str(mp),
+                    "all_passed": rep["all_passed"],
+                    "total_experiments": rep["total_experiments"],
+                    "failed_experiments": rep["failed_experiments"],
+                    "paired_groups": rep["paired_groups"],
+                    "replica_matched_groups": rep["replica_matched_groups"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        if not rep["all_passed"]:
+            return 1
     elif args.cmd == "doctor":
         rep = run_system_doctor()
         print(json.dumps(rep, indent=2, ensure_ascii=False))

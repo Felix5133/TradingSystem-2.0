@@ -80,3 +80,5 @@
 - **赛道 B 4H 执行退化与插针滑点压力审计（`ts2.intraday.exec_stress`）**：在向后兼容扩展 `extra_stop_slip_bps` 与 `entry_delay_bars` 的基础上，确定性压测 8 档极端执行退化情景（`MULTI` 8/8 全正，`combined_exec_swan` 下仍录得 `+6.14%`、夏普 `1.112`、留存 `63.5%`）。
 - **A 股月内四相位调仓运气与延迟衰减审计（`ts2.equities.rebalance_timing_audit`）**：验证月末/D5/D10/D15 四相位与四路错峰合成（`all4_long` 夏普留存 `94.2%–99.5%`，`neutral_dual_20m` `87.8%–101.7%`）及 `T+1..T+5` 延迟衰减（`all4_long` `T+5` 仍留存 `95.1%`）。
 - **一键只读日终运营流水线（`ts2.desk.ops_pipeline`）**：按 `doctor → briefing → crypto-signal-board → export-dossier → portal` 顺序确定性编排（异常即熔断，复用体检报告，实测 12.09s 全绿）。
+- **A 股 LOFO 与权重扰动稳健性审计（`ts2.equities.weight_perturbation_audit`）**：17 组确定性变体证实零参数纯等权夏普留存 `94.9%`（`all4_long`）、10 组 ±20% 扰动夏普留存 `95.5%–101.4%`（`neutral_dual_20m` `91.5%–107.7%`），无尖峰权重过拟合。
+- **全量不可变实验深度审计（`ts2.audit.ledger_audit`）**：独立核验全部 74 批封印实验与 36 组配对双跑（`74/74`、`36/36` 逐字节一致，`failed_experiments: 0`）。

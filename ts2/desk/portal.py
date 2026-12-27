@@ -226,6 +226,8 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("loso_sector_impact.csv", "A 股 Top-8 申万行业逐一剔除 (Leave-One-Sector-Out) 税后稳健性压力测试"),
             ("rebalance_tranche_timing.csv", "A 股月内四相位 (月末/D5/D10/D15) 调仓运气与四路错峰合成稳健性审计"),
             ("execution_lag_decay.csv", "A 股月末信号 T+1 / T+2 / T+3 / T+5 执行延迟衰减审计"),
+            ("weight_perturbation_matrix.csv", "A 股逐因子剔除 (LOFO)、零权重纯等权与 ±20% 权重扰动税后稳健性矩阵"),
+            ("perturbation_envelope_summary.csv", "±20% 权重扰动包络与纯等权对照汇总"),
             ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
             ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
             ("exec_stress_scenarios.csv", "赛道 B 4H 微观趋势与多币核心 8 档极端执行退化/插针滑点压力矩阵"),
@@ -649,6 +651,7 @@ python -m ts2.cli neutral-enhance
 python -m ts2.cli neutral-overlay-audit
 python -m ts2.cli sector-concentration-audit
 python -m ts2.cli rebalance-timing-audit
+python -m ts2.cli weight-perturbation-audit
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness
 python -m ts2.cli intraday-carry-stress
@@ -661,6 +664,7 @@ python -m ts2.cli joint-stress-audit
 python -m ts2.cli portfolio-gate --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt;
 python -m ts2.cli drawdown-anatomy --equities-exp experiments/&lt;EQ_UUID&gt; --intraday-exp experiments/&lt;IN_UUID&gt; --gate-exp experiments/&lt;GATE_UUID&gt;
 python -m ts2.cli verify experiments/&lt;RUN1&gt; --replica experiments/&lt;RUN2&gt;
+python -m ts2.cli audit-all
 python -m ts2.cli paper-roll paper_desk/ts2_2026_walkforward_2000w --start 2026-01-01 --end 2026-09-30 --capital 20000000 --accrue-rf-cash
 python -m ts2.cli paper-report paper_desk/ts2_2026_walkforward_2000w
 python -m ts2.cli crypto-paper-roll paper_desk/ts2_crypto_16m_100k --capital 100000 --cost-mult 1.0
