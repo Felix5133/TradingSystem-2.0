@@ -379,6 +379,7 @@ def replay_dual_discrete_futures_hedged(
     equity_alloc: float = 0.80,
     im_basis_cost: float = 0.06,
     ic_basis_cost: float = 0.045,
+    margin_rate: float = 0.15,
     fracture_guard: bool = True,
 ) -> tuple[pd.DataFrame, dict[str, float]]:
     """Size-matched Dual-Index Discrete Integer-Lot Hedging (Small-Mid vs IM + Mid-Large vs IC, 200 CNY/pt each)."""
@@ -390,6 +391,7 @@ def replay_dual_discrete_futures_hedged(
         capital=capital * w_sm,
         equity_alloc=equity_alloc,
         annual_basis_cost=im_basis_cost,
+        margin_rate=margin_rate,
         fracture_guard=fracture_guard,
     )
     leg_ml, st_ml = replay_discrete_futures_hedged(
@@ -398,6 +400,7 @@ def replay_dual_discrete_futures_hedged(
         capital=capital * w_ml,
         equity_alloc=equity_alloc,
         annual_basis_cost=ic_basis_cost,
+        margin_rate=margin_rate,
         fracture_guard=fracture_guard,
     )
 

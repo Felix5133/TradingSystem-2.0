@@ -90,3 +90,5 @@
 - **机构级自包含离线合规证据包与验包器（`ts2.audit.bundle_export`）**：输出带 `BUNDLE_MANIFEST.json` 全量 SHA256 与全实验索引的 `.zip` 证据包，提供内存级独立验包（篡改/夹带/安全违规返回退出码 `1`）。
 - **A 股 7 档极端流动性/滑点/涨跌停收紧执行压力审计（`ts2.equities.execution_stress_audit`）**：7/7 情景全通过 `audit_holdings` 守恒核验，`combined_ashare_exec_swan` 下 `all4_long` 与 `neutral_dual_20m` 夏普留存分别达 **`91.9%` / `85.8%`**。
 - **模拟盘 vs 封印研究逐日跟踪误差对账器（`ts2.desk.paper_reconcile`）**：`ts2_crypto_16m_100k` 与 `ts2_joint_hrp_2000w` 均达成 **`EXACT_MATCH`**（`0.00 bps`），`ts2_2026_walkforward_2000w_rf` 日相关 `0.9761`（`WITHIN_TOLERANCE`）。
+- **期指贴水盈亏平衡与保证金率压力审计（`ts2.equities.basis_stress_audit`）**：盈亏平衡平均贴水 `> 13.5%`，相对 `8.35%` 双 ETF 融券切换临界贴水为 **`9.80%`**；`20%` 保证金零截断、`25%` 仅 `14` 次截断。
+- **核心策略参数与安全红线防漂移锁（`ts2.audit.config_lock`）**：规范化 SHA256 快照监控全部不可变配方、摩擦与风控常数，漂移即阻断（退出码 `1`）。

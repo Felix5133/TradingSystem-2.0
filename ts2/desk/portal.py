@@ -230,6 +230,8 @@ def build_experiment_dashboard(exp_dir: Path) -> Path:
             ("perturbation_envelope_summary.csv", "±20% 权重扰动包络与纯等权对照汇总"),
             ("ashare_exec_stress_summary.csv", "A 股 7 档极端流动性与非线性冲击执行压力矩阵"),
             ("ashare_exec_order_friction.csv", "A 股极端执行情景订单拒单/部分成交与完成率明细"),
+            ("basis_breakeven_thresholds.csv", "期指年化贴水盈亏平衡与 ETF 融券切换临界阈值"),
+            ("basis_margin_stress_summary.csv", "A 股 2000 万税后中性线 9 档期指贴水×保证金压力与 ETF 锚点矩阵"),
             ("carry_plateau_grid.csv", "16m 8H 资金费率套利二维迟滞阈值与冷却期参数高原网格"),
             ("carry_stress_scenarios.csv", "8H 资金费率套利极端基差滑点 / 3x 负费率 / 50bps ADL 联合黑天鹅压力矩阵"),
             ("exec_stress_scenarios.csv", "赛道 B 4H 微观趋势与多币核心 8 档极端执行退化/插针滑点压力矩阵"),
@@ -698,6 +700,8 @@ python -m ts2.cli sector-concentration-audit
 python -m ts2.cli rebalance-timing-audit
 python -m ts2.cli weight-perturbation-audit
 python -m ts2.cli ashare-exec-stress
+python -m ts2.cli basis-stress-audit
+python -m ts2.cli check-config-lock
 python -m ts2.cli paper-reconcile
 python -m ts2.cli intraday-ablate --symbols BTCUSDT ETHUSDT --interval 4h --include-carry --include-trend
 python -m ts2.cli intraday-robustness

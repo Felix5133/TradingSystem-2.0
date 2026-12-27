@@ -11,6 +11,7 @@ import pandas as pd
 
 from .audit.bundle_export import export_audit_bundle, verify_audit_bundle
 from .audit.calendar_report import export_monthly_calendar_report
+from .audit.config_lock import run_config_lock_check
 from .audit.dossier import export_executive_dossier
 from .audit.drawdown_anatomy import run_drawdown_anatomy_study
 from .audit.ledger_audit import run_global_experiment_audit
@@ -48,6 +49,7 @@ from .desk.joint_paper import roll_joint_paper_book
 from .desk.portal import build_experiment_dashboard, build_research_portal, discover_audited_runs
 from .desk.walkforward import build_paper_book_dashboard, roll_paper_book_walkforward
 from .equities.capacity import DEFAULT_SLEEVE_CAPITALS, run_capacity_stress_study
+from .equities.basis_stress_audit import run_basis_stress_audit_study
 from .equities.dividend_alpha import run_dividend_factor_ablation_study
 from .equities.execution_stress_audit import run_ashare_exec_stress_study
 from .equities.factor_decay import run_factor_decay_audit_study
@@ -427,6 +429,13 @@ def main(argv: list[str] | None = None) -> int:
     p_aes = sub.add_parser("ashare-exec-stress", help="Run A-share 7-scenario extreme liquidity/slippage/limit stress audit")
     p_aes.add_argument("--capital", type=float, default=20_000_000.0)
 
+    p_bsa = sub.add_parser("basis-stress-audit", help="Run A-share futures basis breakeven & margin-rate hike stress audit")
+    p_bsa.add_argument("--capital", type=float, default=20_000_000.0)
+
+    p_clk = sub.add_parser("check-config-lock", help="Verify canonical strategy config & risk limits against locked SHA256 snapshot")
+    p_clk.add_argument("--baseline", type=Path, default=None)
+    p_clk.add_argument("--output-dir", type=Path, default=None)
+
     p_prec = sub.add_parser("paper-reconcile", help="Reconcile offline paper books against SHA256-sealed research ledgers")
     p_prec.add_argument("--output-dir", type=Path, default=None)
 
@@ -692,6 +701,28 @@ def main(argv: list[str] | None = None) -> int:
         _seal_dashboard(out)
         build_research_portal()
         print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "basis-stress-audit":
+        out = run_basis_stress_audit_study(capital=args.capital)
+        _seal_dashboard(out)
+        build_research_portal()
+        print(json.dumps({"status": "ok", "experiment_dir": str(out)}, ensure_ascii=False))
+    elif args.cmd == "check-config-lock":
+        sp, mp, rep = run_config_lock_check(baseline_path=args.baseline, output_dir=args.output_dir)
+        print(
+            json.dumps(
+                {
+                    "snapshot": str(sp),
+                    "markdown": str(mp),
+                    "status": rep["status"],
+                    "actual_sha256": rep["actual_sha256"],
+                    "diff_count": rep["diff_count"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        if rep["status"] == "DRIFT_DETECTED":
+            return 1
     elif args.cmd == "paper-reconcile":
         jp, mp, rep = run_paper_reconciliation(output_dir=args.output_dir)
         build_research_portal()

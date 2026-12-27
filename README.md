@@ -48,6 +48,8 @@ python -m ts2.cli sector-concentration-audit
 python -m ts2.cli rebalance-timing-audit
 python -m ts2.cli weight-perturbation-audit
 python -m ts2.cli ashare-exec-stress
+python -m ts2.cli basis-stress-audit
+python -m ts2.cli check-config-lock
 python -m ts2.cli paper-reconcile
 
 # 赛道 B：16 个月 4H/1D 微观结构消融 + 二维参数高原与多币核心 + 8H 套利压力审计 + 跨周期 4H+1H 微观回踩 Maker 混合执行

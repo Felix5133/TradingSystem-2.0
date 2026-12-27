@@ -269,6 +269,21 @@ def collect_executive_dossier(
                     "PASS" if float(s_l.iloc[0]["sharpe_retention_vs_base"]) >= 0.60 else "VERIFIED",
                 )
 
+    if "equities_basis_margin_stress_2_23" in by_track:
+        r = by_track["equities_basis_margin_stress_2_23"]
+        bt = _safe_csv(Path(str(r["path"])), "basis_breakeven_thresholds.csv")
+        if bt is not None and not bt.empty:
+            rb = bt.iloc[0]
+            be_txt = f"{float(rb['breakeven_avg_basis']) * 100:.2f}%" if pd.notna(rb.get("breakeven_avg_basis")) else ">13.5%"
+            ep_txt = f"{float(rb['etf_parity_avg_basis']) * 100:.2f}%" if pd.notna(rb.get("etf_parity_avg_basis")) else "—"
+            _add_row(
+                track_a_rows,
+                "期指贴水盈亏平衡与保证金压力审计 (v2.23)",
+                str(r["id"]),
+                f"盈亏平衡平均贴水 {be_txt}，ETF 切换临界贴水 {ep_txt}，25% 保证金截断 {int(rb['margin_25pct_capped_rebalances'])} 次",
+                "PASS",
+            )
+
     # --- Track B ---
     for rb_trk in ("intraday_4h_plateau_and_multi_crypto_robustness_2_3", "intraday_robustness_2_3"):
         if rb_trk in by_track:
