@@ -185,6 +185,8 @@ python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum
 python -m ts2.cli intraday-trade-diagnostics --replica
+python -m ts2.cli sync-crypto-universe --max-workers 8
+python -m ts2.cli crypto-universe-audit --replica
 python -m ts2.cli intraday-preview --symbol BTCUSDT --interval 4h
 
 # 4. 跨赛道税后实盘风险网关 / 收缩协方差网关 / Carino 四因子回撤解剖 / 实验双跑独立审计 / 重建离线研究门户

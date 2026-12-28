@@ -468,6 +468,27 @@ def collect_executive_dossier(
             except Exception:
                 pass
 
+    if "intraday_crypto_universe_3_2" in by_track:
+        r = by_track["intraday_crypto_universe_3_2"]
+        tj_p = Path(str(r["path"])) / "tests.json"
+        if tj_p.exists():
+            try:
+                tj = json.loads(verify_experiment_file(Path(str(r["path"])), "tests.json").read_text(encoding="utf8"))
+                n_s = int(tj.get("n_symbols", 0))
+                u1 = float(tj.get("universe_core_full_1x_sharpe", 0.0))
+                u2 = float(tj.get("universe_core_full_2x_sharpe", 0.0))
+                b1 = float(tj.get("baseline_2_full_1x_sharpe", 0.0))
+                loco_min = float(tj.get("loco_1x_min_retention", 0.0)) * 100.0
+                _add_row(
+                    track_b_rows,
+                    f"TS 3.0 多币截面扩展 {n_s} 币核心 (v3.2)",
+                    str(r["id"]),
+                    f"35m 1x 夏普 {u1:.3f} (2x {u2:.3f}) vs 双币基线 {b1:.3f}；LOCO 最低留存 {loco_min:.1f}%",
+                    "PASS" if u1 >= b1 and u2 > 0.0 else "VERIFIED",
+                )
+            except Exception:
+                pass
+
     for tm_trk in ("intraday_1h_rolling_ts_momentum_and_tripillar_2_7", "intraday_ts_momentum_2_7"):
         if tm_trk in by_track:
             r = by_track[tm_trk]

@@ -33,7 +33,12 @@ from .data.ashare import (
     verify_experiment_file,
     verify_gap_archive_manifest,
 )
-from .data.binance_sync import sync_binance_holdout_archives
+from .data.binance_sync import (
+    DEFAULT_CRYPTO_UNIVERSE_MONTHS,
+    DEFAULT_CRYPTO_UNIVERSE_SYMBOLS,
+    sync_binance_holdout_archives,
+    sync_binance_universe_archives,
+)
 from .data.ingest_contract import run_ingest_readiness_check
 from .desk.briefing import generate_cross_track_briefing
 from .desk.crypto_board import generate_crypto_signal_board
@@ -77,6 +82,7 @@ from .equities.weight_perturbation_audit import run_weight_perturbation_audit_st
 from .intraday.ablation import run_intraday_ablation
 from .intraday.blend_sensitivity import run_intraday_blend_sensitivity_study
 from .intraday.carry_stress import run_intraday_carry_stress_study
+from .intraday.cross_section import run_crypto_universe_study
 from .intraday.exec_stress import run_intraday_exec_stress_study
 from .intraday.funding_seasonality_audit import run_intraday_seasonality_audit_study
 from .intraday.maker_reversal import run_15m_maker_reversal_study
@@ -578,6 +584,22 @@ def main(argv: list[str] | None = None) -> int:
 
     p_sh_r = sub.add_parser("shadow-report", help="Verify shadow hash chain and render JSON/MD/HTML dashboard")
     p_sh_r.add_argument("book_dir", type=Path)
+
+    p_su = sub.add_parser("sync-crypto-universe", help="Concurrently sync multi-coin Binance Vision archives with SHA256 reuse")
+    p_su.add_argument("--symbols", nargs="+", default=list(DEFAULT_CRYPTO_UNIVERSE_SYMBOLS))
+    p_su.add_argument("--months", nargs="+", default=list(DEFAULT_CRYPTO_UNIVERSE_MONTHS))
+    p_su.add_argument("--interval", default="1h")
+    p_su.add_argument("--no-funding", action="store_true")
+    p_su.add_argument("--target-dir", type=Path, default=None)
+    p_su.add_argument("--max-workers", type=int, default=6)
+    p_su.add_argument("--dry-run", action="store_true")
+
+    p_cu = sub.add_parser("crypto-universe-audit", help="Run TS 3.0 Stage 3 multi-coin carry/trend cross-section & LOCO audit")
+    p_cu.add_argument("--symbols", nargs="+", default=list(DEFAULT_CRYPTO_UNIVERSE_SYMBOLS))
+    p_cu.add_argument("--months", nargs="+", default=list(DEFAULT_CRYPTO_UNIVERSE_MONTHS))
+    p_cu.add_argument("--universe-dir", type=Path, default=None)
+    p_cu.add_argument("--holdout-dir", type=Path, default=None)
+    p_cu.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
 
     p_cal = sub.add_parser("calendar-report", help="Export 4-flagship monthly return heatmap calendar & underwater recovery report")
     p_cal.add_argument("--output-dir", type=Path, default=None)
@@ -1106,6 +1128,43 @@ def main(argv: list[str] | None = None) -> int:
             dry_run=args.dry_run,
         )
         print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "sync-crypto-universe":
+        res = sync_binance_universe_archives(
+            symbols=tuple(args.symbols),
+            months=tuple(args.months),
+            interval=args.interval,
+            include_funding=not args.no_funding,
+            target_dir=args.target_dir,
+            max_workers=args.max_workers,
+            dry_run=args.dry_run,
+        )
+        compact = {k: v for k, v in res.items() if k != "results"}
+        print(json.dumps(compact, indent=2, ensure_ascii=False))
+    elif args.cmd == "crypto-universe-audit":
+        out1 = run_crypto_universe_study(
+            symbols=tuple(args.symbols),
+            months=tuple(args.months),
+            universe_dir=args.universe_dir,
+            holdout_dir=args.holdout_dir,
+        )
+        _seal_dashboard(out1)
+        payload_cu: dict[str, object] = {"status": "ok", "experiment_dir": str(out1)}
+        if args.replica:
+            out2 = run_crypto_universe_study(
+                symbols=tuple(args.symbols),
+                months=tuple(args.months),
+                universe_dir=args.universe_dir,
+                holdout_dir=args.holdout_dir,
+            )
+            _seal_dashboard(out2)
+            vrep = verify_experiment(out1, replica_dir=out2)
+            payload_cu["replica_dir"] = str(out2)
+            payload_cu["replica_matched"] = bool(vrep.get("replica_matched", False))
+            payload_cu["verify"] = vrep
+        build_research_portal()
+        print(json.dumps(payload_cu, indent=2, ensure_ascii=False))
+        if args.replica and not payload_cu["replica_matched"]:
+            return 1
     elif args.cmd == "eval-crypto-holdout":
         wm = tuple(args.warmup_months) if args.warmup_months else ()
         out1 = run_crypto_holdout_evaluation(

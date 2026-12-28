@@ -67,6 +67,8 @@ python -m ts2.cli intraday-exec-stress
 python -m ts2.cli intraday-blend-sensitivity
 python -m ts2.cli intraday-trade-diagnostics --replica
 python -m ts2.cli intraday-seasonality-audit --replica
+python -m ts2.cli sync-crypto-universe --max-workers 8
+python -m ts2.cli crypto-universe-audit --replica
 python -m ts2.cli intraday-mtf-exec
 python -m ts2.cli intraday-15m-maker
 python -m ts2.cli intraday-ts-momentum
