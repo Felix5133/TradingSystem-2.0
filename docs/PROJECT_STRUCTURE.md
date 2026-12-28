@@ -137,7 +137,8 @@ d:\交易系统2.0\
 │       ├── 2026-12-24.md
 │       ├── 2026-12-25.md
 │       ├── 2026-12-26.md
-│       └── 2026-12-27.md
+│       ├── 2026-12-27.md
+│       └── 2026-12-28.md
 ├── experiments/                      # [Git 忽略本地产物] 不可变正式实验目录 (<UUID>/ + portal.html)
 └── paper_desk/                       # [Git 忽略本地产物] 本地离线模拟盘账本、盯市历史与跨赛道联合简报
 ```
@@ -156,6 +157,7 @@ python -m ts2.cli capacity-stress
 python -m ts2.cli hedge-reality
 python -m ts2.cli dividend-ablate
 python -m ts2.cli factor-expand
+python -m ts2.cli pillar2-alpha-audit --replica
 python -m ts2.cli ashare-5m-exec
 python -m ts2.cli structural-invariance
 python -m ts2.cli st-delist-audit

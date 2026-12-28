@@ -317,6 +317,35 @@ def collect_executive_dossier(
             except Exception:
                 pass
 
+    if "equities_pillar2_alpha_3_1" in by_track:
+        r = by_track["equities_pillar2_alpha_3_1"]
+        ns = _safe_csv(Path(str(r["path"])), "pillar2_neutral_summary.csv")
+        oa = _safe_csv(Path(str(r["path"])), "pillar_orthogonality_audit.csv")
+        if ns is not None and not ns.empty:
+            s_p1 = ns[ns["strategy"] == "neutral/pillar1_base"]
+            s_70 = ns[ns["strategy"] == "neutral/dual_70_30"]
+            corr_txt = "—"
+            if oa is not None and not oa.empty:
+                c_sub = oa[
+                    (oa["metric_type"] == "daily_return_pearson")
+                    & (oa["window"] == "2020_2025")
+                    & (oa["pair"] == "neutral_20m:p2_vs_p1")
+                ]
+                if not c_sub.empty:
+                    corr_txt = f"{float(c_sub.iloc[0]['mean_corr']):.3f}"
+            if not s_p1.empty and not s_70.empty:
+                p1_h = float(s_p1.iloc[0].get("sharpe_history", float("nan")))
+                d70_h = float(s_70.iloc[0].get("sharpe_history", float("nan")))
+                p1_n = float(s_p1.iloc[0].get("net_return_new", float("nan"))) * 100.0
+                d70_n = float(s_70.iloc[0].get("net_return_new", float("nan"))) * 100.0
+                _add_row(
+                    track_a_rows,
+                    "TS 3.0 第二正交 Alpha 支柱与双支柱中性线 (v3.1)",
+                    str(r["id"]),
+                    f"70/30 vs P1: 20–25 夏普 {d70_h:.3f} vs {p1_h:.3f}；2026 收益 {d70_n:+.2f}% vs {p1_n:+.2f}%；日收益相关 {corr_txt}",
+                    "VERIFIED",
+                )
+
     # --- Track B ---
     for rb_trk in ("intraday_4h_plateau_and_multi_crypto_robustness_2_3", "intraday_robustness_2_3"):
         if rb_trk in by_track:

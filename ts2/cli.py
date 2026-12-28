@@ -64,6 +64,7 @@ from .equities.hedging_reality import DEFAULT_HEDGE_CAPITALS, run_hedging_realit
 from .equities.intraday_exec_audit import DEFAULT_EXEC_AUDIT_CAPITAL, run_ashare_5m_execution_audit
 from .equities.neutral_allocator import run_neutral_enhancement_study
 from .equities.neutral_risk_overlay import run_neutral_overlay_audit_study
+from .equities.pillar2_alpha import run_pillar2_alpha_study
 from .equities.quote_reconcile import run_quote_reconcile_audit_study
 from .equities.rebalance_timing_audit import run_rebalance_timing_audit_study
 from .equities.regime_diagnostics import run_regime_diagnostics_study
@@ -431,6 +432,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p_fc = sub.add_parser("factor-corr-audit", help="Run Track A yearly VIF drift, pairwise Spearman corr stability & coverage audit")
     p_fc.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
+
+    p_p2 = sub.add_parser("pillar2-alpha-audit", help="Run TS 3.0 Track A Pillar 2 orthogonal Alpha & dual-pillar neutral study")
+    p_p2.add_argument("--capital", type=float, default=20_000_000.0)
+    p_p2.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
 
     p_is = sub.add_parser("intraday-seasonality-audit", help="Run Track B 24/7 UTC 4H slot, weekday/weekend & entry-session quality audit")
     p_is.add_argument("--robustness-exp", type=Path, default=None)
@@ -829,6 +834,21 @@ def main(argv: list[str] | None = None) -> int:
         build_research_portal()
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         if args.replica and not payload["replica_matched"]:
+            return 1
+    elif args.cmd == "pillar2-alpha-audit":
+        out1 = run_pillar2_alpha_study(capital=args.capital)
+        _seal_dashboard(out1)
+        payload_p2: dict[str, object] = {"status": "ok", "experiment_dir": str(out1)}
+        if args.replica:
+            out2 = run_pillar2_alpha_study(capital=args.capital)
+            _seal_dashboard(out2)
+            vrep = verify_experiment(out1, replica_dir=out2)
+            payload_p2["replica_dir"] = str(out2)
+            payload_p2["replica_matched"] = bool(vrep.get("replica_matched", False))
+            payload_p2["verify"] = vrep
+        build_research_portal()
+        print(json.dumps(payload_p2, indent=2, ensure_ascii=False))
+        if args.replica and not payload_p2["replica_matched"]:
             return 1
     elif args.cmd == "intraday-trade-diagnostics":
         out1 = run_intraday_trade_diagnostics_study(
