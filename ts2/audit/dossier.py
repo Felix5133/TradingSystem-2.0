@@ -346,6 +346,33 @@ def collect_executive_dossier(
                     "VERIFIED",
                 )
 
+    if "equities_reversal_cooling_3_3" in by_track:
+        r = by_track["equities_reversal_cooling_3_3"]
+        tj_p = Path(str(r["path"])) / "tests.json"
+        oa = _safe_csv(Path(str(r["path"])), "rev_cool_orthogonality.csv")
+        if tj_p.exists():
+            try:
+                tj = json.loads(verify_experiment_file(Path(str(r["path"])), "tests.json").read_text(encoding="utf8"))
+                corr_txt = "—"
+                if oa is not None and not oa.empty:
+                    c_sub = oa[
+                        (oa["metric_type"] == "daily_return_pearson")
+                        & (oa["window"] == "2020_2025")
+                        & (oa["pair"] == "neutral_20m:rev_cool_pure_1x_vs_pillar1_1x")
+                    ]
+                    if not c_sub.empty:
+                        corr_txt = f"{float(c_sub.iloc[0]['mean_corr']):.3f}"
+                verdict = str(tj.get("verdict", "VERIFIED"))
+                _add_row(
+                    track_a_rows,
+                    "TS 3.0 残差反转+资金流降温假说检验 (v3.3)",
+                    str(r["id"]),
+                    f"{verdict} ｜ 80/20 vs P1 夏普 {float(tj.get('dual_80_20_1x_sharpe_history', 0.0)):.3f} vs {float(tj.get('p1_1x_sharpe_history', 0.0)):.3f}；纯2x夏普 {float(tj.get('pure_2x_sharpe_history', 0.0)):.3f}；日相关 {corr_txt}",
+                    "VERIFIED",
+                )
+            except Exception:
+                pass
+
     # --- Track B ---
     for rb_trk in ("intraday_4h_plateau_and_multi_crypto_robustness_2_3", "intraday_robustness_2_3"):
         if rb_trk in by_track:
@@ -586,6 +613,22 @@ def collect_executive_dossier(
                     str(r["id"]),
                     f"`hrp` 推荐 `{tj.get('hrp_recommended_policy', '—')}`（划转减 {int(tj.get('hrp_transfer_reduction', 0))} 次，留存 {float(tj.get('hrp_rec_sharpe_retention', 0.0)) * 100:.1f}%），3d/25bps 留存 {float(tj.get('hrp_delay_3d_25bps_retention', 0.0)) * 100:.1f}%",
                     "PASS" if float(tj.get("hrp_delay_3d_25bps_retention", 0.0)) >= 0.85 else "VERIFIED",
+                )
+            except Exception:
+                pass
+
+    if "execution_oms_ems_tca_3_3" in by_track:
+        r = by_track["execution_oms_ems_tca_3_3"]
+        tj_p = Path(str(r["path"])) / "tests.json"
+        if tj_p.exists():
+            try:
+                tj = json.loads(verify_experiment_file(Path(str(r["path"])), "tests.json").read_text(encoding="utf8"))
+                _add_row(
+                    risk_rows,
+                    "TS 3.0 离线 OMS/EMS 与 TCA 滑点闭环 (v3.3)",
+                    str(r["id"]),
+                    f"共 {int(tj.get('total_orders_submitted', 0))} 单（链完好={bool(tj.get('all_oms_chains_valid', False))}），Maker 0bp 成交率 {float(tj.get('maker_0bp_fill_rate', 0.0)) * 100:.1f}%，混合单边成本 {float(tj.get('effective_hybrid_1x_bps', 0.0)):.2f} bps",
+                    "PASS" if bool(tj.get("all_oms_chains_valid", False)) else "WATCH",
                 )
             except Exception:
                 pass

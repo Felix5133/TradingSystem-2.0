@@ -73,12 +73,14 @@ from .equities.pillar2_alpha import run_pillar2_alpha_study
 from .equities.quote_reconcile import run_quote_reconcile_audit_study
 from .equities.rebalance_timing_audit import run_rebalance_timing_audit_study
 from .equities.regime_diagnostics import run_regime_diagnostics_study
+from .equities.reversal_cooling_audit import run_reversal_cooling_study
 from .equities.sector_concentration_audit import run_sector_concentration_audit_study
 from .equities.st_delist_audit import run_st_delist_audit_study
 from .equities.structural_invariance import run_structural_invariance_study
 from .equities.study import run_equities_study
 from .equities.turnover_frontier import run_turnover_frontier_study
 from .equities.weight_perturbation_audit import run_weight_perturbation_audit_study
+from .execution.tca import run_execution_tca_audit_study
 from .intraday.ablation import run_intraday_ablation
 from .intraday.blend_sensitivity import run_intraday_blend_sensitivity_study
 from .intraday.carry_stress import run_intraday_carry_stress_study
@@ -443,6 +445,10 @@ def main(argv: list[str] | None = None) -> int:
     p_p2.add_argument("--capital", type=float, default=20_000_000.0)
     p_p2.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
 
+    p_rc = sub.add_parser("reversal-cooling-audit", help="Run TS 3.0 v3.3 standalone A-share residual reversal + money-flow cooling hypothesis test")
+    p_rc.add_argument("--capital", type=float, default=20_000_000.0)
+    p_rc.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
+
     p_is = sub.add_parser("intraday-seasonality-audit", help="Run Track B 24/7 UTC 4H slot, weekday/weekend & entry-session quality audit")
     p_is.add_argument("--robustness-exp", type=Path, default=None)
     p_is.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
@@ -600,6 +606,10 @@ def main(argv: list[str] | None = None) -> int:
     p_cu.add_argument("--universe-dir", type=Path, default=None)
     p_cu.add_argument("--holdout-dir", type=Path, default=None)
     p_cu.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
+
+    p_et = sub.add_parser("exec-tca-audit", help="Run TS 3.0 Stage 4 offline OMS/EMS/TCA closed-loop slippage audit")
+    p_et.add_argument("--ashare-capital", type=float, default=20_000_000.0)
+    p_et.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
 
     p_cal = sub.add_parser("calendar-report", help="Export 4-flagship monthly return heatmap calendar & underwater recovery report")
     p_cal.add_argument("--output-dir", type=Path, default=None)
@@ -871,6 +881,21 @@ def main(argv: list[str] | None = None) -> int:
         build_research_portal()
         print(json.dumps(payload_p2, indent=2, ensure_ascii=False))
         if args.replica and not payload_p2["replica_matched"]:
+            return 1
+    elif args.cmd == "reversal-cooling-audit":
+        out1 = run_reversal_cooling_study(capital=args.capital)
+        _seal_dashboard(out1)
+        payload_rc: dict[str, object] = {"status": "ok", "experiment_dir": str(out1)}
+        if args.replica:
+            out2 = run_reversal_cooling_study(capital=args.capital)
+            _seal_dashboard(out2)
+            vrep = verify_experiment(out1, replica_dir=out2)
+            payload_rc["replica_dir"] = str(out2)
+            payload_rc["replica_matched"] = bool(vrep.get("replica_matched", False))
+            payload_rc["verify"] = vrep
+        build_research_portal()
+        print(json.dumps(payload_rc, indent=2, ensure_ascii=False))
+        if args.replica and not payload_rc["replica_matched"]:
             return 1
     elif args.cmd == "intraday-trade-diagnostics":
         out1 = run_intraday_trade_diagnostics_study(
@@ -1164,6 +1189,21 @@ def main(argv: list[str] | None = None) -> int:
         build_research_portal()
         print(json.dumps(payload_cu, indent=2, ensure_ascii=False))
         if args.replica and not payload_cu["replica_matched"]:
+            return 1
+    elif args.cmd == "exec-tca-audit":
+        out1 = run_execution_tca_audit_study(ashare_capital=args.ashare_capital)
+        _seal_dashboard(out1)
+        payload_et: dict[str, object] = {"status": "ok", "experiment_dir": str(out1)}
+        if args.replica:
+            out2 = run_execution_tca_audit_study(ashare_capital=args.ashare_capital)
+            _seal_dashboard(out2)
+            vrep = verify_experiment(out1, replica_dir=out2)
+            payload_et["replica_dir"] = str(out2)
+            payload_et["replica_matched"] = bool(vrep.get("replica_matched", False))
+            payload_et["verify"] = vrep
+        build_research_portal()
+        print(json.dumps(payload_et, indent=2, ensure_ascii=False))
+        if args.replica and not payload_et["replica_matched"]:
             return 1
     elif args.cmd == "eval-crypto-holdout":
         wm = tuple(args.warmup_months) if args.warmup_months else ()
