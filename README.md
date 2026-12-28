@@ -46,6 +46,7 @@ python -m ts2.cli quote-reconcile-audit
 python -m ts2.cli factor-decay-audit
 python -m ts2.cli factor-corr-audit --replica
 python -m ts2.cli pillar2-alpha-audit --replica
+python -m ts2.cli reversal-cooling-audit --replica
 python -m ts2.cli turnover-frontier
 python -m ts2.cli regime-diagnostics
 python -m ts2.cli neutral-enhance

@@ -158,6 +158,7 @@ python -m ts2.cli hedge-reality
 python -m ts2.cli dividend-ablate
 python -m ts2.cli factor-expand
 python -m ts2.cli pillar2-alpha-audit --replica
+python -m ts2.cli reversal-cooling-audit --replica
 python -m ts2.cli ashare-5m-exec
 python -m ts2.cli structural-invariance
 python -m ts2.cli st-delist-audit
