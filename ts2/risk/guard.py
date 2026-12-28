@@ -32,15 +32,18 @@ def apply_hard_risk_guard(
     max_tail_cvar: float = RISK_MAX_HOURLY_CVAR975,
     daily_loss_limit: float = RISK_DAILY_LOSS_LIMIT,
     max_drawdown_stop: float = RISK_MAX_DRAWDOWN_STOP,
+    event_risk_multiplier: float = 1.0,
+    sleeve_event_multipliers: pd.Series | dict[str, float] | None = None,
 ) -> tuple[pd.Series, dict[str, object]]:
     """Enforce hard portfolio risk limits strictly from lagged return history (`t-1` and earlier).
 
     Checks in order:
     1. Daily loss circuit breaker (`equity <= day_start_equity * (1 - daily_loss_limit)`).
     2. Peak drawdown hard stop (`equity <= peak_equity * (1 - max_drawdown_stop)`).
-    3. Per-sleeve concentration ceiling (`max_sleeve_weight`) and gross leverage <= 1.0.
-    4. Correlation cluster cap (`|corr| >= corr_threshold` neighborhood capped at `corr_cluster_cap`).
-    5. Empirical annualized volatility (`<= target_annual_vol`), worst-2.5% Tail-CVaR (`<= max_tail_cvar`),
+    3. Optional causal event risk overlay circuit break / per-sleeve scaling.
+    4. Per-sleeve concentration ceiling (`max_sleeve_weight`) and gross leverage <= 1.0.
+    5. Correlation cluster cap (`|corr| >= corr_threshold` neighborhood capped at `corr_cluster_cap`).
+    6. Empirical annualized volatility (`<= target_annual_vol`), worst-2.5% Tail-CVaR (`<= max_tail_cvar`),
        and 10%-crash stress ceiling (`<= 8%`).
     """
     empty = pd.Series(0.0, index=proposed_weights.index, dtype=float)
@@ -53,7 +56,14 @@ def apply_hard_risk_guard(
         or not history.columns.is_unique
         or set(history.columns) != set(proposed_weights.index)
     ):
-        return empty, dict(blocked, reasons=["insufficient_or_unaligned_history"])
+        return empty, dict(blocked, reasons=["insufficient_or_unaligned_history"], event_risk_multiplier=1.0)
+
+    if (
+        not np.isfinite(event_risk_multiplier)
+        or event_risk_multiplier < 0.0
+        or event_risk_multiplier > 1.0
+    ):
+        return empty, dict(blocked, reasons=["invalid_input"], event_risk_multiplier=0.0)
 
     x = history.to_numpy(dtype=float)
     w = proposed_weights.reindex(history.columns).to_numpy(dtype=float, copy=True)
@@ -67,7 +77,7 @@ def apply_hard_risk_guard(
         or peak_equity < max(equity, day_start_equity) - 1e-9
         or w.min() < -1e-12
     ):
-        return empty, dict(blocked, reasons=["invalid_input"])
+        return empty, dict(blocked, reasons=["invalid_input"], event_risk_multiplier=float(event_risk_multiplier))
 
     w = np.maximum(w, 0.0)
     reasons: list[str] = []
@@ -76,7 +86,33 @@ def apply_hard_risk_guard(
     if equity <= peak_equity * (1.0 - max_drawdown_stop):
         reasons.append("drawdown")
     if reasons:
-        return empty, dict(blocked, reasons=reasons)
+        return empty, dict(blocked, reasons=reasons, event_risk_multiplier=float(event_risk_multiplier))
+
+    if event_risk_multiplier <= 1e-12:
+        return empty, dict(blocked, reasons=["event_circuit_break"], event_risk_multiplier=0.0)
+
+    if sleeve_event_multipliers is not None:
+        sm_map = (
+            sleeve_event_multipliers.to_dict()
+            if isinstance(sleeve_event_multipliers, pd.Series)
+            else dict(sleeve_event_multipliers)
+        )
+        sm_arr = np.ones(len(history.columns), dtype=float)
+        for j, col in enumerate(history.columns):
+            if col in sm_map:
+                mv = float(sm_map[col])
+                if not np.isfinite(mv) or mv < 0.0 or mv > 1.0:
+                    return empty, dict(
+                        blocked,
+                        reasons=["invalid_input"],
+                        event_risk_multiplier=float(event_risk_multiplier),
+                    )
+                sm_arr[j] = mv
+        if np.any(sm_arr < 1.0 - 1e-12):
+            w *= sm_arr
+            reasons.append("event_sleeve_cap")
+        if w.sum() <= 1e-12:
+            return empty, dict(blocked, reasons=reasons, event_risk_multiplier=float(event_risk_multiplier))
 
     if w.max() > max_sleeve_weight:
         w = np.minimum(w, max_sleeve_weight)
@@ -124,14 +160,19 @@ def apply_hard_risk_guard(
             scale = min(scale, limit / metric)
             reasons.append(tag)
 
-    safe = pd.Series(w * scale, index=history.columns, dtype=float).reindex(proposed_weights.index)
+    eff_scale = float(scale * event_risk_multiplier)
+    if event_risk_multiplier < 1.0 - 1e-12:
+        reasons.append("event_risk_overlay")
+
+    safe = pd.Series(w * eff_scale, index=history.columns, dtype=float).reindex(proposed_weights.index)
     return safe, dict(
         reasons=reasons,
         gross=float(safe.sum()),
-        var=float(var * scale),
-        cvar=float(cvar * scale),
-        stress=float(stress * scale),
-        annual_vol=float(vol * scale),
+        var=float(var * eff_scale),
+        cvar=float(cvar * eff_scale),
+        stress=float(stress * eff_scale),
+        annual_vol=float(vol * eff_scale),
+        event_risk_multiplier=float(event_risk_multiplier),
     )
 
 
@@ -147,6 +188,8 @@ def replay_guarded_portfolio(
     max_drawdown_stop: float = 0.15,
     transfer_fee_bps: float = 2.0,
     capital: float = 1_000_000.0,
+    event_risk_multipliers: pd.Series | None = None,
+    sleeve_event_multipliers: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Causal multi-sleeve allocation replay gated at every step by `apply_hard_risk_guard`."""
     if sleeve_returns.empty or len(sleeve_returns) <= lookback + 2:
@@ -179,6 +222,14 @@ def replay_guarded_portfolio(
         if (i - lookback) % rebalance_every == 0:
             proposed = allocate_sleeves(hist, method=method, cap=max_sleeve_weight)
 
+        ev_mult = 1.0
+        if event_risk_multipliers is not None and idx[i] in event_risk_multipliers.index:
+            raw_mv = event_risk_multipliers.loc[idx[i]]
+            ev_mult = float(raw_mv) if np.isfinite(raw_mv) else 1.0
+        sl_ev = None
+        if sleeve_event_multipliers is not None and idx[i] in sleeve_event_multipliers.index:
+            sl_ev = sleeve_event_multipliers.loc[idx[i]]
+
         safe, state = apply_hard_risk_guard(
             hist,
             proposed,
@@ -189,6 +240,8 @@ def replay_guarded_portfolio(
             max_sleeve_weight=max_sleeve_weight,
             max_tail_cvar=max_tail_cvar,
             max_drawdown_stop=max_drawdown_stop,
+            event_risk_multiplier=ev_mult,
+            sleeve_event_multipliers=sl_ev,
         )
         if "drawdown" in state["reasons"]:
             halted = True

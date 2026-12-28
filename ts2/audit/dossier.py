@@ -633,6 +633,22 @@ def collect_executive_dossier(
             except Exception:
                 pass
 
+    if "risk_event_radar_3_4" in by_track:
+        r = by_track["risk_event_radar_3_4"]
+        tj_p = Path(str(r["path"])) / "tests.json"
+        if tj_p.exists():
+            try:
+                tj = json.loads(verify_experiment_file(Path(str(r["path"])), "tests.json").read_text(encoding="utf8"))
+                _add_row(
+                    risk_rows,
+                    "TS 3.0 事件风险雷达与 RiskGuard/OMS 联动 (v3.4)",
+                    str(r["id"]),
+                    f"事件 {int(tj.get('total_events', 0))} 条，20D 排雷 {float(tj.get('blocked_avoidance_20d_bps', 0.0)):+.1f}bps，跨赛道 HRP 回撤改善 {float(tj.get('cross_hrp_1x_dd_reduction_bps', 0.0)):+.0f}bps，OMS 链完好={bool(tj.get('oms_audit_chain_valid', False))}",
+                    "PASS" if (bool(tj.get("oms_gate_all_passed", False)) and bool(tj.get("oms_audit_chain_valid", False)) and bool(tj.get("causality_verified", False))) else "WATCH",
+                )
+            except Exception:
+                pass
+
     paper_books = discover_paper_books(paths.paper_root)
 
     return dict(

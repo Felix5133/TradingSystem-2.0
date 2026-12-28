@@ -97,6 +97,7 @@ def build_targets(
     weighting: str = "score_invvol",
     max_weight: float = MAX_SINGLE_STOCK_WEIGHT,
     vol_col: str = "ivol_clean",
+    event_blocked_by_date: dict[pd.Timestamp, set[str]] | None = None,
 ) -> dict[pd.Timestamp, dict[str, float]]:
     """Construct target weights with industry neutrality, turnover hysteresis, and new-entry gap filter.
 
@@ -156,6 +157,8 @@ def build_targets(
         else:
             blocks = [(group, target_n, 1.0)]
 
+        ev_blk = event_blocked_by_date.get(date, set()) if event_blocked_by_date is not None else set()
+
         for blk, n_seats, sector_budget in blocks:
             # Position-aware entry gap filter: exempt currently held stocks!
             if entry_gap_exclude_fraction > 0.0:
@@ -165,6 +168,16 @@ def build_targets(
                     eligible_blk = blk
             else:
                 eligible_blk = blk
+
+            # Hard event-radar block: does NOT exempt existing holdings so distressed names exit cleanly.
+            if ev_blk:
+                ev_mask = eligible_blk["code"].isin(ev_blk).to_numpy(dtype=bool)
+                non_ev = eligible_blk.loc[~ev_mask]
+                if len(non_ev) >= n_seats:
+                    eligible_blk = non_ev
+                elif len(non_ev) > 0:
+                    ev_fill = eligible_blk.loc[ev_mask]
+                    eligible_blk = pd.concat([non_ev, ev_fill], axis=0)
 
             codes = eligible_blk["code"].tolist()
             keep = [c for c in codes[: n_seats * buffer_mult] if c in previous]

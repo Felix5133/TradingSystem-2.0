@@ -94,6 +94,7 @@ from .intraday.trade_diagnostics import run_intraday_trade_diagnostics_study
 from .intraday.ts_momentum import run_intraday_ts_momentum_study
 from .risk.allocator import ALLOCATION_METHODS
 from .risk.drift_monitor import run_drift_monitor_study
+from .risk.event_radar_audit import run_event_radar_audit_study
 from .risk.guard import replay_guarded_portfolio
 from .risk.joint_scale_audit import JOINT_SCALE_CAPITALS, run_joint_scale_audit_study
 from .risk.joint_stress import run_joint_stress_audit_study
@@ -610,6 +611,10 @@ def main(argv: list[str] | None = None) -> int:
     p_et = sub.add_parser("exec-tca-audit", help="Run TS 3.0 Stage 4 offline OMS/EMS/TCA closed-loop slippage audit")
     p_et.add_argument("--ashare-capital", type=float, default=20_000_000.0)
     p_et.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
+
+    p_er = sub.add_parser("event-radar-audit", help="Run TS 3.0 Stage 5 (v3.4) offline event risk radar counterfactual audit")
+    p_er.add_argument("--ashare-capital", type=float, default=20_000_000.0)
+    p_er.add_argument("--replica", action="store_true", help="Run paired independent replica and verify byte-level match")
 
     p_cal = sub.add_parser("calendar-report", help="Export 4-flagship monthly return heatmap calendar & underwater recovery report")
     p_cal.add_argument("--output-dir", type=Path, default=None)
@@ -1204,6 +1209,21 @@ def main(argv: list[str] | None = None) -> int:
         build_research_portal()
         print(json.dumps(payload_et, indent=2, ensure_ascii=False))
         if args.replica and not payload_et["replica_matched"]:
+            return 1
+    elif args.cmd == "event-radar-audit":
+        out1 = run_event_radar_audit_study(ashare_capital=args.ashare_capital)
+        _seal_dashboard(out1)
+        payload_er: dict[str, object] = {"status": "ok", "experiment_dir": str(out1)}
+        if args.replica:
+            out2 = run_event_radar_audit_study(ashare_capital=args.ashare_capital)
+            _seal_dashboard(out2)
+            vrep = verify_experiment(out1, replica_dir=out2)
+            payload_er["replica_dir"] = str(out2)
+            payload_er["replica_matched"] = bool(vrep.get("replica_matched", False))
+            payload_er["verify"] = vrep
+        build_research_portal()
+        print(json.dumps(payload_er, indent=2, ensure_ascii=False))
+        if args.replica and not payload_er["replica_matched"]:
             return 1
     elif args.cmd == "eval-crypto-holdout":
         wm = tuple(args.warmup_months) if args.warmup_months else ()

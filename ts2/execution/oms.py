@@ -103,19 +103,32 @@ class PreTradeRiskLimits:
     max_adv_participation_ashare: float = 0.015
     max_adv_participation_crypto: float = 0.05
     max_limit_deviation_pct: float = 0.10
+    block_sells_on_event_circuit_break: bool = False
 
 
 class PreTradeRiskGate:
     """Deterministic pre-trade hard risk gate invoked on every OMS order intent."""
 
-    def __init__(self, limits: PreTradeRiskLimits | None = None) -> None:
+    def __init__(self, limits: PreTradeRiskLimits | None = None, *, event_signal: Any | None = None) -> None:
         _assert_offline_only()
         self.limits = limits or PreTradeRiskLimits()
+        self.event_signal = event_signal
 
-    def check(self, intent: OrderIntent, *, daily_notional_used: float = 0.0) -> tuple[bool, list[str]]:
+    def set_event_signal(self, event_signal: Any | None) -> None:
+        _assert_offline_only()
+        self.event_signal = event_signal
+
+    def check(
+        self,
+        intent: OrderIntent,
+        *,
+        daily_notional_used: float = 0.0,
+        event_signal: Any | None = None,
+    ) -> tuple[bool, list[str]]:
         _assert_offline_only()
         reasons: list[str] = []
         lim = self.limits
+        sig = event_signal if event_signal is not None else self.event_signal
 
         if lim.kill_switch:
             reasons.append("kill_switch_active")
@@ -133,6 +146,26 @@ class PreTradeRiskGate:
             return False, reasons
 
         notional = float(intent.quantity * intent.arrival_price)
+        if sig is not None:
+            sys_mult = float(getattr(sig, "portfolio_risk_multiplier", 1.0))
+            alert_lvl = str(getattr(sig, "systemic_alert_level", "NORMAL"))
+            blocked_syms = getattr(sig, "blocked_symbols", frozenset())
+            asset_mults = getattr(sig, "asset_weight_multipliers", {})
+
+            if sys_mult <= 1e-12 or alert_lvl == "CIRCUIT_BREAK":
+                if intent.side == "BUY" or lim.block_sells_on_event_circuit_break:
+                    reasons.append("event_systemic_circuit_break")
+            if intent.side == "BUY" and intent.symbol in blocked_syms:
+                reasons.append("event_symbol_blocked")
+            elif intent.side == "BUY":
+                a_mult = float(asset_mults.get(intent.symbol, 1.0))
+                eff_mult = max(0.0, min(1.0, a_mult * max(0.0, min(1.0, sys_mult))))
+                if 0.0 < eff_mult < 1.0 - 1e-12:
+                    if notional > lim.max_order_notional * eff_mult:
+                        reasons.append("event_scaled_limit_exceeded")
+                    elif lim.portfolio_nav > 0.0 and (notional / lim.portfolio_nav > lim.max_order_pct_nav * eff_mult):
+                        reasons.append("event_scaled_limit_exceeded")
+
         if notional > lim.max_order_notional:
             reasons.append("max_order_notional_exceeded")
         if lim.portfolio_nav > 0.0:
@@ -237,7 +270,7 @@ class OfflineOMS:
             raise ValueError(f"illegal OMS transition {record.state.value} -> {target.value} for {record.intent.client_order_id}")
         record.state = target
 
-    def submit_intent(self, intent: OrderIntent) -> OrderRecord:
+    def submit_intent(self, intent: OrderIntent, *, event_signal: Any | None = None) -> OrderRecord:
         _assert_offline_only()
         cid = intent.client_order_id
         if cid in self.orders:
@@ -250,15 +283,21 @@ class OfflineOMS:
         self.orders[cid] = rec
         self._append_event("SUBMIT", cid, {"intent": asdict(intent), "state": rec.state.value})
 
-        approved, reasons = self.risk_gate.check(intent, daily_notional_used=used)
+        sig = event_signal if event_signal is not None else getattr(self.risk_gate, "event_signal", None)
+        event_alert_level = str(getattr(sig, "systemic_alert_level", "NORMAL")) if sig is not None else "NONE"
+        approved, reasons = self.risk_gate.check(intent, daily_notional_used=used, event_signal=event_signal)
         if approved:
             self._transition(rec, OrderState.RISK_APPROVED)
             self._daily_notional_used[day_key] = used + float(intent.quantity * intent.arrival_price)
-            self._append_event("RISK_APPROVED", cid, {"state": rec.state.value})
+            self._append_event("RISK_APPROVED", cid, {"state": rec.state.value, "event_alert_level": event_alert_level})
         else:
             rec.reject_reason = ";".join(reasons)
             self._transition(rec, OrderState.RISK_REJECTED)
-            self._append_event("RISK_REJECTED", cid, {"state": rec.state.value, "reasons": reasons})
+            self._append_event(
+                "RISK_REJECTED",
+                cid,
+                {"state": rec.state.value, "reasons": reasons, "event_alert_level": event_alert_level},
+            )
         return rec
 
     def route_and_execute(

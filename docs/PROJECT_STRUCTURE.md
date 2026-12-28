@@ -13,7 +13,7 @@ d:\交易系统2.0\
 ├── ts2/                              # 核心深模块源码包
 │   ├── __init__.py
 │   ├── config.py                     # 只读上游路径契约、交易摩擦常数与安全不变量 (DEPLOYABLE=False)
-│   ├── cli.py                        # 统一 66 子命令入口 (新增 sync-crypto-holdout / eval-crypto-holdout / shadow-*)
+│   ├── cli.py                        # 统一 72 子命令入口 (新增 event-radar-audit 等 TS 3.0 命令)
 │   ├── data/                         # 共享深模块 1：时点因果只读数据底座 (CausalStore)
 │   │   ├── ashare.py                 # A 股行情/完整 OHLCV/财报/股本/申万行业/三大指数/CH-3/三大宽基 ETF/现金分红双层 SHA256 加载
 │   │   ├── intraday.py               # Binance USD-M 多周期 K 线 (taker_buy_volume/count)、8h 费率 .CHECKSUM 加载与 1h->4h/1d 完备桶重采样
@@ -70,6 +70,8 @@ d:\交易系统2.0\
 │   │   ├── joint_stress.py           # 跨赛道相关性归 1 与同步尾部危机确定性压力审计（裸组合 vs RiskGuard）
 │   │   ├── joint_scale_audit.py      # 跨赛道 5 档资金规模 (2M..50M CNY) 期指 vs ETF 融券可执行性与起投门槛审计
 │   │   ├── drift_monitor.py          # 四大旗舰严格因果滚动夏普/波动、下行 CUSUM 漂移与跨赛道相关监测
+│   │   ├── event_radar.py            # TS 3.0 v3.4 离线双语事件风险雷达、否定词护栏、指数衰减与 SHA256 哈希链
+│   │   ├── event_radar_audit.py      # TS 3.0 v3.4 A 股/加密真实历史事件因果反事实与 OMS 联动审计
 │   │   ├── rebalance_friction_audit.py # 跨赛道再平衡频率/漂移带/划转摩擦与在途延迟压力审计
 │   │   └── production_gate.py        # 跨赛道税后实盘口径网关 (1x/2x 联合摩擦、双机构预算核心与 2,000 次环形区块自助尾部风险压测)
 │   ├── audit/                        # 共享深模块 3：不可变实验登记、独立复现核验、多重检验与回撤四因子解剖
@@ -126,6 +128,11 @@ d:\交易系统2.0\
 │   ├── test_phase28_v225_rebal_friction_and_status_summary.py
 │   ├── test_phase29_v226_factor_corr_and_seasonality.py
 │   └── test_phase30_v30_holdout_sync_eval_and_shadow_book.py
+│   ├── test_phase31_v31_pillar2_alpha.py
+│   ├── test_phase32_v32_crypto_universe.py
+│   ├── test_phase33_v33_oms_ems_tca.py
+│   ├── test_phase33_v33_reversal_cooling.py
+│   └── test_phase34_v34_event_radar.py
 ├── docs/                             # 因子蓝图、架构文档、技术规范与阶段审计日志
 │   ├── EFFECTIVE_FACTORS_AND_INDICATORS.md
 │   ├── ARCHITECTURE_2_0.md
